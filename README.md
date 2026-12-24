@@ -83,6 +83,23 @@ Either a stable or preview tag counts as published for a given AL2027 version.
 If AWS changes a version from preview to stable without changing its version
 number, build and publish that version manually.
 
+### Daily GitHub Actions updates
+
+The `Daily distro updates` workflow checks AL2023 and AL2027 three times daily
+at 06:15, 14:15, and 22:15 UTC, runs the build and version-check tests, and
+automatically builds and publishes either distro when Amazon Linux has a new
+image version. It runs on GitHub-hosted Linux runners, so no local machine
+needs to stay online. You can also start it manually from the repository's
+Actions tab.
+
+To allow publishing, add a repository secret named
+`AMAZON_LINUX_WSL_TOKEN` in this builder repository's Settings > Secrets and
+variables > Actions. Its fine-grained personal access token must have
+`Contents: Read and write` access to the `clarson/amazon-linux-wsl`
+repository. The workflow's default `GITHUB_TOKEN` cannot publish releases to
+that separate repository. If the secret is missing, the workflow reports the
+setup requirement and fails before checking or publishing versions.
+
 ## Tests
 
 Run `sudo bash tests/workflows.sh` to exercise the build and publishing flows

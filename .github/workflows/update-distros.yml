@@ -1,0 +1,43 @@
+name: Daily distro updates
+
+on:
+  schedule:
+    - cron: "15 6,14,22 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amazon-linux-distro-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes gh imagemagick jq
+
+      - name: Test build and version-check scripts
+        run: |
+          bash tests/check-version.sh
+          sudo bash tests/workflows.sh
+
+      - name: Check and publish new distro versions
+        env:
+          GH_TOKEN: ${{ secrets.AMAZON_LINUX_WSL_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Set the AMAZON_LINUX_WSL_TOKEN repository secret to publish releases." >&2
+            exit 1
+          fi
+          bash ./check-version.sh AL2023
+          bash ./check-version.sh AL2027
