@@ -1,157 +1,130 @@
 #!/bin/bash
 
-if [ "$1" = "clean" ]
-then
-  echo Cleaning
-  for file in AL2023-arm64.wsl AL2023-x86_64.wsl DistributionInfo.json
-  do
-      [ ! -f $file ] || rm $file
-  done
+set -o pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
+. "$SCRIPT_DIR/build-common.sh"
+
+if [ "${1:-}" = clean ]; then
+  shift
+  parse_build_args "$@" || exit 1
+  if [ "${#POSITIONAL_ARGS[@]}" -ne 0 ]; then
+    echo "Usage: $0 clean [--distro AL2023|AL2027]" >&2
+    exit 1
+  fi
+  echo "Cleaning $BUILD_DISTRO artifacts"
+  rm -f "$BUILD_DISTRO-arm64.wsl" "$BUILD_DISTRO-x86_64.wsl" \
+    "$BUILD_DISTRO-Preview-arm64.wsl" "$BUILD_DISTRO-Preview-x86_64.wsl" DistributionInfo.json
   exit
 fi
 
-if [ "$1" = "" ]
-then
-  echo arch required. Can be x86_64 or arm64
+parse_build_args "$@" || exit 1
+if [ "${#POSITIONAL_ARGS[@]}" -lt 1 ] || [ "${#POSITIONAL_ARGS[@]}" -gt 2 ]; then
+  echo "Usage: $0 <x86_64|arm64> [version] [--distro AL2023|AL2027]" >&2
+  exit 1
+fi
+BUILD_ARCH=${POSITIONAL_ARGS[0]}
+case "$BUILD_ARCH" in
+  x86_64) CONTAINER=container ;;
+  arm64) CONTAINER=container-arm64 ;;
+  *) echo "Invalid arch: $BUILD_ARCH. Choose x86_64 or arm64." >&2; exit 1 ;;
+esac
+
+if [ "$EUID" -ne 0 ]; then
+  echo Must run as root >&2
   exit 1
 fi
 
-if [ "$1" != "x86_64" ] && [ "$1" != "arm64" ]
-then
-  echo Invalid arch. Can be x86_64 or arm64
-  exit 1
+for file in terminal-profile.json wsl.conf wsl-distribution.conf ec2icon.svg oobe.sh; do
+  if [ ! -f "$file" ]; then
+    echo "Working directory is missing $file" >&2
+    exit 1
+  fi
+done
+
+resolve_build_version "${POSITIONAL_ARGS[1]:-}" || exit 1
+for command in curl tar wget magick; do
+  if ! command -v "$command" >/dev/null; then
+    echo "Cannot find $command" >&2
+    exit 1
+  fi
+done
+
+if [ "$BUILD_DISTRO" = AL2027 ]; then
+  if ! command -v jq >/dev/null; then
+    echo "Cannot find jq, required to read AL2027 container manifests" >&2
+    exit 1
+  fi
+  sums=$(curl -fsSL "$IMAGE_BASE/$BUILD_VERSION/$CONTAINER/SHA256SUMS") || exit 1
+  XZFILE=$(printf '%s\n' "$sums" | awk '{print $2}' | grep -Ex "al2027(-preview)?-container-${BUILD_VERSION//./\\.}-$BUILD_ARCH\\.docker\\.tar\\.xz") || {
+    echo "Cannot find the AL2027 container image for $BUILD_VERSION ($BUILD_ARCH)." >&2
+    exit 1
+  }
+  if [ "$(printf '%s\n' "$XZFILE" | wc -l)" -ne 1 ]; then
+    echo "Multiple AL2027 container images match $BUILD_VERSION ($BUILD_ARCH)." >&2
+    exit 1
+  fi
+else
+  XZFILE="al2023-container-$BUILD_VERSION-$BUILD_ARCH.tar.xz"
 fi
-
-BUILD_ARCH="$1"
-BUILD_VERSION="$2"
-
-if [ "$USER" != "root" ]
-then
-  echo Must run as root
-  exit 1
-fi
-
-if [ ! -f terminal-profile.json ] || [ ! -f wsl.conf ] || [ ! -f wsl-distribution.conf ] || [ ! -f ec2icon.svg ]
-then
-  echo Working directory does not contain all files to include in distro
-  exit 1
-fi
-
-if [ "$BUILD_VERSION" = "" ]
-then
-  BUILD_VERSION=$(curl -s -I https://cdn.amazonlinux.com/al2023/os-images/latest/ |grep -i location |cut -d '/' -f6)
-fi
-
-if [ "$BUILD_VERSION" = "" ]
-then
-  echo "Cannot automatically determine latest build version. Please provide it as an argument."
-  exit 1
-fi
-
-BUILD_DISTRO=AL2023
-CONTAINER="container"
-
-if [ "$BUILD_ARCH" = "arm64" ]
-then
-  CONTAINER="container-arm64"
-fi
-
-BUILD_URL="https://cdn.amazonlinux.com/al2023/os-images/$BUILD_VERSION/$CONTAINER/al2023-container-$BUILD_VERSION-$BUILD_ARCH.tar.xz"
-XZFILE=$(echo $BUILD_URL |sed -e 's:.*/::')
-
-if [ "$XZFILE" = "" ]
-then
-  echo Cannot determine XZFILE from $BUILD_URL
-  exit 1
-fi
-
-if ! type -P magick >/dev/null
-then
-  echo Cannot find magick. Please install ImageMagick
-  exit 1
-fi
-
-LASTDIR="$PWD"
-
-[ ! -f "$BUILD_DISTRO-$BUILD_ARCH.wsl" ] || rm $BUILD_DISTRO-$BUILD_ARCH.wsl
-
-TEMP_DIR=$(mktemp -d -t $(basename $0).XXXXXX)
-
+BUILD_URL="$IMAGE_BASE/$BUILD_VERSION/$CONTAINER/$XZFILE"
+LASTDIR=$PWD
+TEMP_DIR=$(mktemp -d -t build.XXXXXX) || exit 1
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
-echo
-echo -------- Building $BUILD_DISTRO-$BUILD_ARCH.wsl "($BUILD_VERSION)" --------
-echo
-echo BUILD_ARCH: $BUILD_ARCH
-echo BUILD_DISTRO: $BUILD_DISTRO
-echo BUILD_VERSION: $BUILD_VERSION
-echo TEMP_DIR: $TEMP_DIR
-echo XZFILE: $XZFILE
-echo BUILD_URL: $BUILD_URL
-echo
+echo "Downloading $BUILD_URL"
+wget -q -O "$TEMP_DIR/$XZFILE" "$BUILD_URL" || {
+  echo "Download failed: $BUILD_URL" >&2
+  exit 1
+}
+mkdir "$TEMP_DIR/rootfs" || exit 1
 
-cd $TEMP_DIR || exit 1
-
-echo Downloading $XZFILE
-wget -q "$BUILD_URL"
-
-if [ ! -f $XZFILE ]
-then
-    echo $XZFILE not found
-    echo ------
-    ls
+if [ "$BUILD_DISTRO" = AL2027 ]; then
+  manifest=$(tar -xOf "$TEMP_DIR/$XZFILE" manifest.json) || exit 1
+  layer=$(printf '%s' "$manifest" | jq -er '
+    if length == 1 and (.[0].Layers | type == "array" and length == 1)
+    then .[0].Layers[0] | select(type == "string" and test("^[a-zA-Z0-9_-]+(\\/[a-zA-Z0-9_-]+)*\\.tar$"))
+    else empty end
+  ') || {
+    echo "Unsupported AL2027 Docker archive: expected exactly one image and one layer." >&2
     exit 1
+  }
+  tar -xOf "$TEMP_DIR/$XZFILE" "$layer" | tar --numeric-owner -xf - -C "$TEMP_DIR/rootfs" || exit 1
+
+  release_file="$TEMP_DIR/rootfs/usr/lib/os-release"
+  if [ ! -f "$release_file" ]; then
+    echo "AL2027 image is missing usr/lib/os-release." >&2
+    exit 1
+  fi
+  release_type=$(sed -n 's/^RELEASE_TYPE=["'\'']\{0,1\}\([a-z]*\)["'\'']\{0,1\}$/\1/p' "$release_file")
+  case "$release_type" in
+    development|experiment) BUILD_STATUS=preview ;;
+    stable|lts) BUILD_STATUS=stable ;;
+    *) echo "Unknown or missing AL2027 RELEASE_TYPE: $release_type" >&2; exit 1 ;;
+  esac
+else
+  tar --numeric-owner -xf "$TEMP_DIR/$XZFILE" -C "$TEMP_DIR/rootfs" || exit 1
+  BUILD_STATUS=stable
 fi
+artifact_prefix "$BUILD_STATUS"
 
-mkdir rootfs || exit 1
-cd rootfs || exit 1
-mkdir -p usr/lib/wsl || exit 1
-
-echo Extracting $XZFILE
-
-tar -xf ../$XZFILE || exit 1
-
-echo Adding adm group to sudoers
-
-mkdir -p etc/sudoers.d/ || exit 1
-
-echo '%adm	ALL=(ALL)	NOPASSWD: ALL' > etc/sudoers.d/adm
+cd "$TEMP_DIR/rootfs" || exit 1
+mkdir -p usr/lib/wsl etc/sudoers.d || exit 1
+printf 'DISTRO=%s\nVERSION=%s\nSTATUS=%s\n' "$BUILD_DISTRO" "$BUILD_VERSION" "$BUILD_STATUS" \
+  > usr/lib/wsl/amazon-linux-build-info || exit 1
+printf '%%adm\tALL=(ALL)\tNOPASSWD: ALL\n' > etc/sudoers.d/adm || exit 1
 chmod 400 etc/sudoers.d/adm || exit 1
-
-echo Adding etc/wsl-distribution.conf
-
-sed -e "s/{BUILD_DISTRO}/$BUILD_DISTRO/g" \
-  $LASTDIR/wsl-distribution.conf > etc/wsl-distribution.conf || exit 1
-
-echo Adding etc/terminal-profile.json
-
-cp $LASTDIR/terminal-profile.json usr/lib/wsl/terminal-profile.json || exit 1
-
-echo Adding etc/oobe.sh
-
-cp $LASTDIR/oobe.sh etc/oobe.sh || exit 1
-
+sed "s/{BUILD_DISTRO}/$ARTIFACT_PREFIX/g" "$LASTDIR/wsl-distribution.conf" > etc/wsl-distribution.conf || exit 1
+cp "$LASTDIR/terminal-profile.json" usr/lib/wsl/terminal-profile.json || exit 1
+cp "$LASTDIR/oobe.sh" etc/oobe.sh || exit 1
 chmod a+x etc/oobe.sh || exit 1
-
-echo Adding etc/wsl.conf
-
-cp $LASTDIR/wsl.conf etc/wsl.conf || exit 1
-
-echo Creating usr/lib/wsl/ec2.ico
-
+cp "$LASTDIR/wsl.conf" etc/wsl.conf || exit 1
 magick -density 256x256 -background transparent \
-  -define icon:auto-resize=256,128,96,64,48,32,16 $LASTDIR/ec2icon.svg usr/lib/wsl/ec2.ico
+  -define icon:auto-resize=256,128,96,64,48,32,16 "$LASTDIR/ec2icon.svg" usr/lib/wsl/ec2.ico || exit 1
+echo 'bash /etc/oobe.sh || exit 1' > root/.bash_profile || exit 1
+chmod u+x root/.bash_profile || exit 1
 
-echo Creating root/.bash_profile
-echo 'bash /etc/oobe.sh || exit 1' > root/.bash_profile
-chmod u+x root/.bash_profile
-
-echo Creating $BUILD_DISTRO-$BUILD_ARCH.wsl
-
-tar --numeric-owner --absolute-names -c * | \
-  gzip --best > $LASTDIR/$BUILD_DISTRO-$BUILD_ARCH.wsl || exit 1
-
-cd $LASTDIR || exit 1
-
-echo
-echo Created $BUILD_DISTRO-$BUILD_ARCH.wsl "($BUILD_VERSION)"
+echo "Creating $ARTIFACT_PREFIX-$BUILD_ARCH.wsl ($BUILD_VERSION)"
+tar --numeric-owner -cf - . | gzip --best > "$TEMP_DIR/output.wsl" || exit 1
+mv "$TEMP_DIR/output.wsl" "$LASTDIR/$ARTIFACT_PREFIX-$BUILD_ARCH.wsl" || exit 1
+echo "Created $ARTIFACT_PREFIX-$BUILD_ARCH.wsl ($BUILD_VERSION, $BUILD_STATUS)"

@@ -1,27 +1,19 @@
 #!/bin/bash
 
-if [ "$USER" != "root" ]
-then
-  echo Must run as root
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
+. "$SCRIPT_DIR/build-common.sh"
+parse_build_args "$@" || exit 1
+if [ "${#POSITIONAL_ARGS[@]}" -gt 1 ]; then
+  echo "Usage: $0 [version] [--distro AL2023|AL2027]" >&2
   exit 1
 fi
-
-BUILD_VERSION=$1
-
-if [ "$BUILD_VERSION" = "" ]
-then
-    BUILD_VERSION=$(curl -s -I https://cdn.amazonlinux.com/al2023/os-images/latest/ |grep -i location |cut -d '/' -f6)
-fi
-
-if [ "$BUILD_VERSION" = "" ]
-then
-  echo "Cannot automatically determine latest build version. Please provide it as an argument."
+if [ "$EUID" -ne 0 ]; then
+  echo Must run as root >&2
   exit 1
 fi
-
-echo Building for version $BUILD_VERSION
-
-./build.sh x86_64 $BUILD_VERSION || exit 1
-./build.sh arm64 $BUILD_VERSION || exit 1
-
-echo To publish, run: ./publish.sh $BUILD_VERSION
+resolve_build_version "${POSITIONAL_ARGS[0]:-}" || exit 1
+echo "Building $BUILD_DISTRO version $BUILD_VERSION"
+"$SCRIPT_DIR/build.sh" x86_64 "$BUILD_VERSION" --distro "$BUILD_DISTRO" || exit 1
+"$SCRIPT_DIR/build.sh" arm64 "$BUILD_VERSION" --distro "$BUILD_DISTRO" || exit 1
+select_artifacts || exit 1
+echo "To publish, run: ./publish.sh $BUILD_VERSION --distro $BUILD_DISTRO"

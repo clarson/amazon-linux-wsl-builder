@@ -1,38 +1,71 @@
+## Building
 
-## How to build latest version of x86_64 and arm64
+Run the scripts from the repository directory on Linux as root. The build
+requires `curl`, `wget`, GNU `tar`, `gzip`, `xz`, and ImageMagick's `magick`
+command. AL2027 builds also require `jq`.
 
-    sudo ./build-all.sh
+The default distro is AL2023, so existing commands continue to work:
 
-## How to build a specific version of x86_64 and arm64
+```sh
+sudo ./build-all.sh                         # Latest AL2023, both architectures
+sudo ./build-all.sh 2023.11.20260413.0       # A specific AL2023 version
+sudo ./build.sh x86_64                       # Latest AL2023, x86_64 only
+sudo ./build.sh arm64 2023.11.20260413.0    # A specific AL2023 version, arm64
+```
 
-    sudo ./build-all.sh 2023.11.20260413.0
+Select AL2027 explicitly:
 
-## How to build latest version of x86_64
+```sh
+sudo ./build-all.sh --distro AL2027
+sudo ./build-all.sh 2027.0.20261218.3 --distro AL2027
+sudo ./build.sh x86_64 --distro AL2027
+sudo ./build.sh arm64 2027.0.20261218.3 --distro AL2027
+```
 
-    sudo ./build.sh x86_64
+AL2027 container images currently ship as Docker archives. The build supports
+archives containing one image and one filesystem layer; other layouts fail
+explicitly. It reads `RELEASE_TYPE` from the image: `development` and
+`experiment` produce `AL2027-Preview-<arch>.wsl`; `stable` and `lts` produce
+`AL2027-<arch>.wsl`. Missing or unrecognized release types fail rather than
+being published as stable. AWS may change image naming, layout, or metadata
+when AL2027 reaches general availability.
 
-## How to build a specific version of x86_64
+To clean artifacts for a distro, run `./build.sh clean` for AL2023 or
+`./build.sh clean --distro AL2027` for AL2027. Both commands also remove the
+local `DistributionInfo.json`.
 
-    sudo ./build.sh x86_64 2023.11.20260413.0
+## Publishing
 
-## How to build latest version of arm64
+Build both architectures for the same version, authenticate with `gh auth
+login`, and then run:
 
-    sudo ./build.sh arm64
+```sh
+./publish.sh 2023.11.20260413.0
+./publish.sh 2027.0.20261218.3 --distro AL2027
+```
 
-## How to build a specific version of arm64
+Omitting the version selects the latest image for the selected distro. The
+publisher verifies that both artifacts have matching versions and release
+status. AL2023 artifacts created before build metadata was introduced remain
+supported, but their version cannot be verified automatically.
 
-    sudo ./build.sh arm64 2023.11.20260413.0
+Each release includes a separate `DistributionInfo.json` for its distro.
+Preview releases use a `-Preview` tag and are marked as GitHub prereleases.
+Use a release-tagged catalog URL to select a particular distro; a shared
+`releases/latest/download/DistributionInfo.json` URL refers only to the latest
+non-prerelease. Existing preview releases remain previews after a stable
+release is published.
 
-## See Also
+## Tests
 
-### Prebuilt wsl files
-https://github.com/clarson/amazon-linux-wsl/releases
+Run `sudo bash tests/workflows.sh` to exercise the build and publishing flows
+with local fixture images and mocked network, GitHub, and ImageMagick commands.
+The tests require `jq`.
 
-### ec2icon.svg
-Provided by https://awsicons.dev/
+## See also
 
-### Information on building wsl distros
-https://learn.microsoft.com/en-us/windows/wsl/build-custom-distro
-
-### The latest AL2023 os images for AL2023
-https://cdn.amazonlinux.com/al2023/os-images/latest/
+* [Prebuilt WSL files](https://github.com/clarson/amazon-linux-wsl/releases)
+* [AL2023 images](https://cdn.amazonlinux.com/al2023/os-images/latest/)
+* [AL2027 images](https://cdn-al2027.amazonlinux.com/os-images/latest/)
+* [Building WSL distributions](https://learn.microsoft.com/en-us/windows/wsl/build-custom-distro)
+* [AWS icons](https://awsicons.dev/) (source of `ec2icon.svg`)
