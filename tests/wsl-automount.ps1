@@ -123,6 +123,7 @@ if (Test-Path -LiteralPath $testRoot) {
 [void][System.IO.Directory]::CreateDirectory($testRoot)
 $failures = [System.Collections.Generic.List[string]]::new()
 $retainDirectory = $false
+$isArm64 = $env:PROCESSOR_ARCHITECTURE -eq "ARM64"
 
 try {
     foreach ($distro in @("AL2023", "AL2027")) {
@@ -130,6 +131,7 @@ try {
             $name = "alwsl-test-$runId-$distro-$version"
             $location = Join-Path $testRoot $name
             $attemptedImport = $false
+            $checkingStartup = $false
             Write-Host "Testing $distro on WSL $version..."
             try {
                 if ((Get-WslNames) -contains $name) {
@@ -142,17 +144,29 @@ try {
                 if ($listing -notmatch "(?m)^\s*\*?\s*$([regex]::Escape($name))\s+.*\s+$version\s*$") {
                     throw "Imported distribution is not listed as WSL $version."
                 }
+                $checkingStartup = $true
+                $null = Invoke-Wsl @("--distribution", $name, "--exec", "/bin/bash", "-c", "true")
+                $checkingStartup = $false
                 $setup = $setupScript.Replace("__DISTRO__", $distro).Replace("__MOUNT__", $mount)
                 $null = Invoke-GuestScript $name $setup
                 Invoke-Wsl @("--terminate", $name) | Out-Host
                 $verify = $verifyScript.Replace("__MOUNT__", $mount).Replace("__MARKER__", $encodedMarker)
                 Invoke-GuestScript $name $verify | Out-Host
                 Write-Host "PASS: $distro on WSL $version"
+                if ($isArm64 -and $version -eq 1) {
+                    Write-Warning "$distro passed on ARM64 WSL 1. The WSL 1 CPU-feature issue may be resolved; revisit the WSL 2 recommendation and installer compatibility warning."
+                }
             }
             catch {
                 $message = "${distro} on WSL ${version}: $($_.Exception.Message)"
-                $failures.Add($message)
-                Write-Warning $message
+                if ($isArm64 -and $version -eq 1 -and $checkingStartup -and
+                    $_.Exception.Message.Contains("Fatal glibc error: This version of Amazon Linux requires a newer ARM64 processor")) {
+                    Write-Warning "EXPECTED FAILURE: $message"
+                }
+                else {
+                    $failures.Add($message)
+                    Write-Warning $message
+                }
             }
             finally {
                 if ($attemptedImport) {

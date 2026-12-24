@@ -107,7 +107,14 @@ requires WSL 1 and WSL 2 to be available, network access for first-run package
 installation, and enough disk space for the temporary images.
 Add `-WslVersion 2` to test only WSL 2 when WSL 1 is unavailable.
 On some ARM64 hosts, WSL 1 may not report the CPU features required by Amazon
-Linux, preventing either image from starting; use WSL 2 on those hosts.
+Linux, preventing either image from starting. The test reports this specific
+glibc startup error as an expected failure without failing the run. Other
+errors, including cleanup failures, still fail the run. If a full ARM64 WSL 1
+test passes, it warns that the CPU-feature issue may be resolved and the WSL 2
+recommendation and installer warning should be revisited.
+
+Run `pwsh -NoProfile -File .\tests\wsl-automount.tests.ps1` to test this result
+handling with mocked WSL commands, without importing distributions.
 
 ## See also
 
