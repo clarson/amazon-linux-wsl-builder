@@ -55,7 +55,7 @@ then
     -e "s/\[interop\]\nappendWindowsPath=false\n//" \
     /etc/wsl.conf
 
-  [ -x /usr/sbin/automount ] || dnf install -y autofs || exit 1
+  [ -x /usr/bin/mount ] || dnf install -y util-linux-core || exit 1
 
   echo Must hard restart wsl distro for automount changes to take effect
   echo Run: wsl.exe --terminate $WSL_DISTRO_NAME

@@ -2,7 +2,8 @@
 
 Run the scripts from the repository directory on Linux as root. The build
 requires `curl`, `wget`, GNU `tar`, `gzip`, `xz`, and ImageMagick's `magick`
-command. AL2027 builds also require `jq`.
+or `convert` command (`magick` is preferred when both are available).
+AL2027 builds also require `jq`.
 
 The default distro is AL2023, so existing commands continue to work:
 
@@ -33,6 +34,11 @@ when AL2027 reaches general availability.
 To clean artifacts for a distro, run `./build.sh clean` for AL2023 or
 `./build.sh clean --distro AL2027` for AL2027. Both commands also remove the
 local `DistributionInfo.json`.
+
+During first-run setup, you can enable automatic mounting of fixed Windows
+drives. WSL handles this for both WSL 1 and WSL 2; the Linux `autofs` package
+is not required. First-run setup installs `util-linux-core` if the image lacks
+the `mount` utility. Restart the distribution to apply the change.
 
 ## Publishing
 
@@ -85,6 +91,23 @@ The tests require `jq`.
 
 Run `bash tests/check-version.sh` to test version checks without pulling,
 building, publishing, or making network requests.
+
+To test real local images without publishing, build the host architecture for
+both distros, then run from PowerShell 7 on Windows:
+
+```powershell
+pwsh -NoProfile -File .\tests\wsl-automount.ps1 -Al2023Image C:\path\AL2023-arm64.wsl -Al2027Image C:\path\AL2027-Preview-arm64.wsl
+```
+
+Use the appropriate image paths and architecture for the host. The test
+imports uniquely named temporary distributions for WSL 1 and WSL 2, runs
+first-run setup, restarts each distribution, verifies the Windows drive is
+mounted without `autofs`, and unregisters the temporary distributions. It
+requires WSL 1 and WSL 2 to be available, network access for first-run package
+installation, and enough disk space for the temporary images.
+Add `-WslVersion 2` to test only WSL 2 when WSL 1 is unavailable.
+On some ARM64 hosts, WSL 1 may not report the CPU features required by Amazon
+Linux, preventing either image from starting; use WSL 2 on those hosts.
 
 ## See also
 

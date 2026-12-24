@@ -167,4 +167,77 @@ expect_failure "Expected one matching pair" ./distribution_info.sh 2023.12.20261
 ./build.sh clean --distro AL2027
 test -f AL2023-x86_64.wsl
 test ! -f AL2027-x86_64.wsl
+
+imagemagick_bin="$TEST_DIR/imagemagick-bin"
+mkdir "$imagemagick_bin"
+for command in bash dirname curl tar wget mktemp rm mkdir sed cp chmod gzip mv xz; do
+  ln -s "$(command -v "$command")" "$imagemagick_bin/$command"
+done
+cat > "$imagemagick_bin/magick" <<'EOF'
+#!/bin/bash
+printf '%s\n' "${0##*/}" > "${!#}"
+EOF
+chmod +x "$imagemagick_bin/magick"
+cp "$imagemagick_bin/magick" "$imagemagick_bin/convert"
+PATH="$imagemagick_bin" ./build.sh x86_64 2023.12.20261219.0
+test "$(tar -xOzf AL2023-x86_64.wsl ./usr/lib/wsl/ec2.ico)" = magick
+rm "$imagemagick_bin/magick"
+PATH="$imagemagick_bin" ./build.sh x86_64 2023.12.20261219.0
+test "$(tar -xOzf AL2023-x86_64.wsl ./usr/lib/wsl/ec2.ico)" = convert
+rm "$imagemagick_bin/convert"
+expect_failure "Cannot find ImageMagick: install magick or convert" \
+  env PATH="$imagemagick_bin" ./build.sh x86_64 2023.12.20261219.0
+
+OOBE_ROOT="$TEST_DIR/oobe-root"
+export OOBE_ROOT
+mkdir -p "$OOBE_ROOT/usr/bin" "$OOBE_ROOT/usr/sbin" "$OOBE_ROOT/etc" "$OOBE_ROOT/root"
+for command in adduser usermod sudo; do
+  printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/sbin/$command"
+done
+printf '#!/bin/bash\nexit 2\n' > "$TEST_DIR/bin/getent"
+cat > "$TEST_DIR/bin/dnf" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$OOBE_ROOT/dnf.log"
+if [ "$*" != 'install -y util-linux-core' ]; then
+  echo "Unexpected dnf invocation: $*" >&2
+  exit 1
+fi
+printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/bin/mount"
+chmod +x "$OOBE_ROOT/usr/bin/mount"
+EOF
+chmod +x "$OOBE_ROOT/usr/sbin/"* "$TEST_DIR/bin/getent" "$TEST_DIR/bin/dnf"
+sed -e "s|/usr/sbin/|$OOBE_ROOT/usr/sbin/|g" \
+  -e "s|/usr/bin/mount|$OOBE_ROOT/usr/bin/mount|g" \
+  -e "s|/etc/wsl.conf|$OOBE_ROOT/etc/wsl.conf|g" \
+  -e "s|/root/.bash_profile|$OOBE_ROOT/root/.bash_profile|g" \
+  "$REPO/oobe.sh" > "$TEST_DIR/oobe.sh"
+
+tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
+touch "$OOBE_ROOT/root/.bash_profile"
+printf 'testuser\ny\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+test "$(cat "$OOBE_ROOT/dnf.log")" = 'install -y util-linux-core'
+grep -qx 'default=testuser' "$OOBE_ROOT/etc/wsl.conf"
+grep -qx 'mountFsTab=false' "$OOBE_ROOT/etc/wsl.conf"
+if grep -qx 'enabled=false' "$OOBE_ROOT/etc/wsl.conf" || grep -qx '\[interop\]' "$OOBE_ROOT/etc/wsl.conf"; then
+  echo "Automount settings were not enabled" >&2
+  exit 1
+fi
+grep -q 'wsl.exe --terminate TestDistro' "$TEST_DIR/oobe.log"
+test ! -f "$OOBE_ROOT/root/.bash_profile"
+
+: > "$OOBE_ROOT/dnf.log"
+tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
+printf 'testuser\ny\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+test ! -s "$OOBE_ROOT/dnf.log"
+
+rm "$OOBE_ROOT/usr/bin/mount"
+tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
+printf 'testuser\nn\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+test ! -s "$OOBE_ROOT/dnf.log"
+grep -qx 'enabled=false' "$OOBE_ROOT/etc/wsl.conf"
+grep -qx 'appendWindowsPath=false' "$OOBE_ROOT/etc/wsl.conf"
+if grep -q 'wsl.exe --terminate' "$TEST_DIR/oobe.log"; then
+  echo "Automount restart was requested after declining" >&2
+  exit 1
+fi
 echo "Workflow tests passed"

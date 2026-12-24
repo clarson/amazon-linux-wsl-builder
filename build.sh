@@ -105,12 +105,21 @@ for file in terminal-profile.json wsl.conf wsl-distribution.conf ec2icon.svg oob
 done
 
 resolve_build_version "${POSITIONAL_ARGS[1]:-}" || exit 1
-for command in curl tar wget magick; do
+for command in curl tar wget; do
   if ! command -v "$command" >/dev/null; then
     echo "Cannot find $command" >&2
     exit 1
   fi
 done
+
+if command -v magick >/dev/null; then
+  IMAGEMAGICK_COMMAND=magick
+elif command -v convert >/dev/null; then
+  IMAGEMAGICK_COMMAND=convert
+else
+  echo "Cannot find ImageMagick: install magick or convert" >&2
+  exit 1
+fi
 
 LASTDIR=$PWD
 TEMP_DIR=$(mktemp -d -t build.XXXXXX) || exit 1
@@ -133,7 +142,7 @@ cp "$LASTDIR/terminal-profile.json" usr/lib/wsl/terminal-profile.json || exit 1
 cp "$LASTDIR/oobe.sh" etc/oobe.sh || exit 1
 chmod a+x etc/oobe.sh || exit 1
 cp "$LASTDIR/wsl.conf" etc/wsl.conf || exit 1
-magick -density 256x256 -background transparent \
+"$IMAGEMAGICK_COMMAND" -density 256x256 -background transparent \
   -define icon:auto-resize=256,128,96,64,48,32,16 "$LASTDIR/ec2icon.svg" usr/lib/wsl/ec2.ico || exit 1
 echo 'bash /etc/oobe.sh || exit 1' > root/.bash_profile || exit 1
 chmod u+x root/.bash_profile || exit 1
