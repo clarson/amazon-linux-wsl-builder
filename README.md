@@ -56,11 +56,35 @@ Use a release-tagged catalog URL to select a particular distro; a shared
 non-prerelease. Existing preview releases remain previews after a stable
 release is published.
 
+## Automated version checks
+
+Run the check as the user authenticated with `gh`. AL2023 is the default;
+pass AL2027 to check it instead:
+
+```sh
+bash ./check-version.sh AL2023
+bash ./check-version.sh AL2027
+```
+
+The check compares the latest image version with the corresponding GitHub
+release tags, including AL2027 preview tags. If the version is not published,
+it runs `git pull --ff-only`, cleans that distro's build artifacts and the
+local `DistributionInfo.json`, builds both architectures, and publishes the
+release. It requires `flock`, GitHub API access, and non-interactive sudo for
+the build commands. A lock prevents overlapping checks in the same checkout.
+
+Either a stable or preview tag counts as published for a given AL2027 version.
+If AWS changes a version from preview to stable without changing its version
+number, build and publish that version manually.
+
 ## Tests
 
 Run `sudo bash tests/workflows.sh` to exercise the build and publishing flows
 with local fixture images and mocked network, GitHub, and ImageMagick commands.
 The tests require `jq`.
+
+Run `bash tests/check-version.sh` to test version checks without pulling,
+building, publishing, or making network requests.
 
 ## See also
 
