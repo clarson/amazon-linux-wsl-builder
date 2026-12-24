@@ -25,7 +25,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes gh imagemagick jq
+          sudo apt-get install --no-install-recommends --yes gh imagemagick jq librsvg2-bin
 
       - name: Test build and version-check scripts
         run: |
