@@ -31,7 +31,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/amazon-linux-wsl-builder"
           bash tests/check-version.sh
-          sudo bash tests/workflows.sh
+          sudo env -u SUDO_USER bash tests/workflows.sh
 
       - name: Check and publish new distro versions
         env:
