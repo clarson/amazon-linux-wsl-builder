@@ -28,11 +28,26 @@ resolve_build_version "" || exit 1
 API_URL=https://api.github.com/repos/clarson/amazon-linux-wsl
 
 http_status() {
-  local url=$1 status
-  status=$(curl -sS -o /dev/null -w '%{http_code}' "$url") || {
-    echo "Cannot query GitHub: $url" >&2
-    return 1
-  }
+  local url=$1 status token
+  if [ -n "${GH_TOKEN:-}" ]; then
+    token=$GH_TOKEN
+    if [[ "$token" == *$'\n'* || "$token" == *$'\r'* ]]; then
+      echo "GH_TOKEN must not contain newline characters." >&2
+      return 1
+    fi
+    token=${token//\\/\\\\}
+    token=${token//\"/\\\"}
+    status=$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
+      curl -sS --config - -o /dev/null -w '%{http_code}' "$url") || {
+      echo "Cannot query GitHub: $url" >&2
+      return 1
+    }
+  else
+    status=$(curl -sS -o /dev/null -w '%{http_code}' "$url") || {
+      echo "Cannot query GitHub: $url" >&2
+      return 1
+    }
+  fi
   HTTP_STATUS=$status
 }
 

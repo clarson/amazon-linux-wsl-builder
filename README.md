@@ -78,6 +78,8 @@ it runs `git pull --ff-only`, cleans that distro's build artifacts and the
 local `DistributionInfo.json`, builds both architectures, and publishes the
 release. It requires `flock`, GitHub API access, and non-interactive sudo for
 the build commands. A lock prevents overlapping checks in the same checkout.
+When `GH_TOKEN` is set, the GitHub API requests use it for authentication;
+otherwise those requests are anonymous.
 
 Either a stable or preview tag counts as published for a given AL2027 version.
 If AWS changes a version from preview to stable without changing its version
@@ -99,6 +101,8 @@ variables > Actions. Its fine-grained personal access token must have
 repository. The workflow's default `GITHUB_TOKEN` cannot publish releases to
 that separate repository. If the secret is missing, the workflow reports the
 setup requirement and fails before checking or publishing versions.
+An HTTP 403 can also indicate a rate limit or a token permission restriction;
+check the token's access to the release repository if the error persists.
 
 ## Tests
 

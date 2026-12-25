@@ -13,6 +13,21 @@ cat > "$TEST_DIR/bin/curl" <<'EOF'
 #!/bin/bash
 url=${!#}
 printf '%s\n' "$url" >> "$TEST_DIR/urls.log"
+if [[ "$url" = https://api.github.com/* ]]; then
+  if [ "${2:-}" = --config ] && [ "${3:-}" = - ]; then
+    IFS= read -r config
+    [ "$config" = "header = \"Authorization: Bearer ${EXPECTED_TOKEN:-}\"" ] || {
+      echo "Incorrect GitHub authorization configuration" >&2
+      exit 1
+    }
+    printf 'authenticated\n' >> "$TEST_DIR/auth.log"
+  else
+    printf 'anonymous\n' >> "$TEST_DIR/auth.log"
+  fi
+elif [[ " $* " = *" --config "* ]]; then
+  echo "Authorization configuration sent to a non-GitHub URL" >&2
+  exit 1
+fi
 if [[ "$url" = https://api.github.com/* ]] && [ "${API_FAIL:-false}" = true ]; then
   exit 1
 fi
@@ -75,7 +90,8 @@ export PATH="$TEST_DIR/bin:$PATH"
 reset_mocks() {
   : > "$TEST_DIR/actions.log"
   : > "$TEST_DIR/urls.log"
-  unset API_FAIL CDN_FAIL REPO_STATUS PREVIEW_STATUS STABLE_STATUS PULL_FAIL FAIL_STEP
+  : > "$TEST_DIR/auth.log"
+  unset API_FAIL CDN_FAIL REPO_STATUS PREVIEW_STATUS STABLE_STATUS PULL_FAIL FAIL_STEP GH_TOKEN EXPECTED_TOKEN
 }
 
 expect_failure() {
@@ -98,6 +114,14 @@ export MOCK_VERSION=2023.12.20261219.0 STABLE_STATUS=200
 bash "$CHECK"
 test ! -s "$TEST_DIR/actions.log"
 grep -Fq '/releases/tags/AL2023.12.20261219.0' "$TEST_DIR/urls.log"
+test "$(cat "$TEST_DIR/auth.log")" = "$(printf 'anonymous\nanonymous')"
+
+reset_mocks
+export MOCK_VERSION=2027.0.20261218.3 PREVIEW_STATUS=200
+export GH_TOKEN=test_token EXPECTED_TOKEN=test_token
+bash "$CHECK" AL2027
+test ! -s "$TEST_DIR/actions.log"
+test "$(cat "$TEST_DIR/auth.log")" = "$(printf 'authenticated\nauthenticated\nauthenticated')"
 
 reset_mocks
 export MOCK_VERSION=2027.0.20261218.3 PREVIEW_STATUS=200
@@ -145,6 +169,19 @@ reset_mocks
 export MOCK_VERSION=2027.0.20261219.3 REPO_STATUS=404
 expect_failure "Cannot access GitHub repository" bash "$CHECK" AL2027
 test ! -s "$TEST_DIR/actions.log"
+
+reset_mocks
+export MOCK_VERSION=2027.0.20261219.3 REPO_STATUS=403
+export GH_TOKEN=test_token EXPECTED_TOKEN=test_token
+expect_failure "Cannot access GitHub repository (HTTP 403)" bash "$CHECK" AL2027
+test ! -s "$TEST_DIR/actions.log"
+test "$(cat "$TEST_DIR/auth.log")" = authenticated
+
+reset_mocks
+export MOCK_VERSION=2027.0.20261219.3 GH_TOKEN=$'invalid\ntoken'
+expect_failure "GH_TOKEN must not contain newline characters" bash "$CHECK" AL2027
+test ! -s "$TEST_DIR/actions.log"
+test ! -s "$TEST_DIR/auth.log"
 
 reset_mocks
 export MOCK_VERSION=2027.0.20261219.3 API_FAIL=true
