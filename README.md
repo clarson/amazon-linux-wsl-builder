@@ -46,11 +46,13 @@ matching `glibc-langpack` and writes the Linux locale to `/etc/locale.conf`.
 If the culture cannot be mapped, setup offers `C.UTF-8` as a fallback. It
 reports an error if PowerShell is unavailable or the language package cannot
 be installed.
-Automatic mounting of fixed Windows drives is enabled by default; you can
-decline it during setup. WSL handles mounting without the Linux `autofs`
-package. The build preinstalls `util-linux-core`, `shadow-utils`, and `sudo`;
-only the matching locale package is downloaded during setup. Restart the
-distribution to apply the locale and automount settings.
+Automatic mounting of fixed Windows drives is enabled by default. To disable
+it, set `enabled=false` in the `[automount]` section of `/etc/wsl.conf`, then
+run `wsl.exe --terminate <distribution-name>` from Windows and start the
+distribution again. WSL handles mounting without the Linux `autofs` package.
+The build preinstalls `util-linux-core`, `shadow-utils`, and `sudo`; only the
+matching locale package is downloaded during setup. Restart the distribution
+to apply the locale and automount settings.
 
 ## Publishing
 

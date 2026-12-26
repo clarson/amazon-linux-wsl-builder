@@ -103,21 +103,8 @@ default=$username
 
 EOF
 
-while true; do
-  read -p 'Automount the host file system on startup? [Y/n] ' autoyes
-  case "$autoyes" in
-    ''|y|Y)
-      sed -i -z -e "s/\[automount\]\nenabled=false\n/[automount]\n/" \
-        -e "s/\[interop\]\nappendWindowsPath=false\n//" /etc/wsl.conf
-      break
-      ;;
-    n|N)
-      sed -i -e '/^\[automount\]$/a enabled=false' /etc/wsl.conf
-      break
-      ;;
-    *) echo 'Please enter y or n.' ;;
-  esac
-done
+echo 'Windows drives are mounted automatically by default.'
+echo 'To disable automount, set enabled=false under [automount] in /etc/wsl.conf, then restart the distribution.'
 echo Must hard restart wsl distro for locale and automount changes to take effect
 echo Run: wsl.exe --terminate "$WSL_DISTRO_NAME"
 echo Run: wsl.exe -d "$WSL_DISTRO_NAME"

@@ -90,7 +90,7 @@ if rpm -q autofs >/dev/null 2>&1; then
   echo 'autofs is already installed in the image' >&2
   exit 1
 fi
-printf 'wsltest\ny\n' | /bin/bash /etc/oobe.sh
+printf 'wsltest\n' | /bin/bash /etc/oobe.sh
 grep -qx 'default=wsltest' /etc/wsl.conf
 grep -qx 'LANG=__LOCALE__' /etc/locale.conf
 test -x /usr/bin/mount

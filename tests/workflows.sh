@@ -382,13 +382,19 @@ sed -e "s|/usr/sbin/|$OOBE_ROOT/usr/sbin/|g" \
 
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
 touch "$OOBE_ROOT/root/.bash_profile"
-printf 'testuser\ny\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+printf 'testuser\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 grep -qx 'install -y glibc-langpack-en' "$OOBE_ROOT/dnf.log"
 grep -qx 'LANG=en_US.UTF-8' "$OOBE_ROOT/etc/locale.conf"
 grep -qx 'default=testuser' "$OOBE_ROOT/etc/wsl.conf"
 grep -qx 'mountFsTab=false' "$OOBE_ROOT/etc/wsl.conf"
+grep -qx 'enabled=true' "$OOBE_ROOT/etc/wsl.conf"
 if grep -qx 'enabled=false' "$OOBE_ROOT/etc/wsl.conf" || grep -qx '\[interop\]' "$OOBE_ROOT/etc/wsl.conf"; then
   echo "Automount settings were not enabled" >&2
+  exit 1
+fi
+grep -Fq 'set enabled=false under [automount] in ' "$TEST_DIR/oobe.log"
+if grep -Fq 'Automount the host file system on startup?' "$TEST_DIR/oobe.log"; then
+  echo "Automount should not prompt during first-run setup" >&2
   exit 1
 fi
 grep -q 'wsl.exe --terminate TestDistro' "$TEST_DIR/oobe.log"
@@ -396,16 +402,13 @@ test ! -f "$OOBE_ROOT/root/.bash_profile"
 
 : > "$OOBE_ROOT/dnf.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
-printf 'testuser\ny\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+printf 'testuser\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 test "$(cat "$OOBE_ROOT/dnf.log")" = 'install -y glibc-langpack-en'
 
-: > "$OOBE_ROOT/dnf.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
-printf 'testuser\nn\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
-grep -qx 'install -y glibc-langpack-en' "$OOBE_ROOT/dnf.log"
+sed -i 's/^enabled=true$/enabled=false/' "$OOBE_ROOT/etc/wsl.conf"
+printf 'testuser\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 grep -qx 'enabled=false' "$OOBE_ROOT/etc/wsl.conf"
-grep -qx 'appendWindowsPath=false' "$OOBE_ROOT/etc/wsl.conf"
-grep -q 'wsl.exe --terminate TestDistro' "$TEST_DIR/oobe.log"
 
 mv "$OOBE_ROOT/usr/bin/mount" "$OOBE_ROOT/usr/bin/mount.saved"
 expect_failure "Required first-run command is missing:" \
@@ -414,7 +417,7 @@ mv "$OOBE_ROOT/usr/bin/mount.saved" "$OOBE_ROOT/usr/bin/mount"
 
 : > "$OOBE_ROOT/dnf.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
-printf 'testuser\n\n' | env TEST_WINDOWS_LOCALE=de-DE TEST_LINUX_LOCALE=de_DE.utf8 \
+printf 'testuser\n' | env TEST_WINDOWS_LOCALE=de-DE TEST_LINUX_LOCALE=de_DE.utf8 \
   WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 grep -qx 'install -y glibc-langpack-de' "$OOBE_ROOT/dnf.log"
 grep -qx 'LANG=de_DE.UTF-8' "$OOBE_ROOT/etc/locale.conf"
@@ -433,7 +436,7 @@ expect_failure "No Amazon Linux language package" \
   env TEST_WINDOWS_LOCALE=zz-ZZ WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" <<< 'n'
 
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
-printf 'y\ntestuser\nn\n' | env TEST_WINDOWS_LOCALE=zh-Hans-CN \
+printf 'y\ntestuser\n' | env TEST_WINDOWS_LOCALE=zh-Hans-CN \
   WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log" 2> "$TEST_DIR/oobe.err"
 grep -q "Cannot automatically map Windows locale" "$TEST_DIR/oobe.err"
 grep -qx 'LANG=C.UTF-8' "$OOBE_ROOT/etc/locale.conf"
@@ -441,7 +444,7 @@ grep -qx 'default=testuser' "$OOBE_ROOT/etc/wsl.conf"
 
 : > "$OOBE_ROOT/adduser.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
-printf '\n   \ntestuser\nn\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+printf '\n   \ntestuser\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 test "$(grep -c '^Username cannot be empty\.$' "$TEST_DIR/oobe.log")" -eq 2
 test "$(cat "$OOBE_ROOT/adduser.log")" = '--uid 1000 testuser'
 grep -qx 'default=testuser' "$OOBE_ROOT/etc/wsl.conf"
