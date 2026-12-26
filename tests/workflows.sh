@@ -52,33 +52,21 @@ cat > "$TEST_DIR/bin/gh" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$@" >> "$GH_LOG"
 case "$1 $2" in
-  'api --paginate')
-    case "$3" in
-      *'/tags?'*)
-        [ "${TEST_GH_FAIL:-}" != tags ] || exit 1
-        cat "$FIXTURES/github-tags"
-        ;;
-      *'/releases?'*)
-        [ "${TEST_GH_FAIL:-}" != releases ] || exit 1
-        cat "$FIXTURES/github-releases"
-        ;;
-      *) echo "Unexpected API request: $*" >&2; exit 1 ;;
-    esac
+  'release view')
+    [ "${TEST_GH_FAIL:-}" != view ] || exit 1
     ;;
-  'api repos/clarson/amazon-linux-wsl/git/ref/heads/main')
-    [ "${TEST_GH_FAIL:-}" != main ] || exit 1
-    printf '%s\n' "${TEST_MAIN_SHA:-0123456789abcdef0123456789abcdef01234567}"
-    ;;
-  'api --method')
-    [ "${TEST_GH_FAIL:-}" != reserve ] || exit 1
+  'release upload')
+    if [ "$4" = ./DistributionInfo.json ]; then
+      [ "${TEST_GH_FAIL:-}" != catalog ] || exit 1
+    else
+      [ "${TEST_GH_FAIL:-}" != images ] || exit 1
+    fi
     ;;
   'release create')
     [ "${TEST_GH_FAIL:-}" != create ] || exit 1
     ;;
 esac
 EOF
-: > "$FIXTURES/github-tags"
-: > "$FIXTURES/github-releases"
 cat > "$TEST_DIR/bin/unshare" <<'EOF'
 #!/bin/bash
 [ "$1" = --mount ] && [ "$2" = --propagation ] && [ "$3" = private ] || exit 1
@@ -180,56 +168,64 @@ jq -e --arg x "$x86_hash" --arg a "$arm_hash" '
 ./publish.sh 2027.0.20261218.3 --distro AL2027
 grep -qx -- '--prerelease' "$GH_LOG"
 
-cat > "$FIXTURES/github-tags" <<'EOF'
-AL2027.0.20261218.3-Preview-r1
-AL2027.0.20261218.3-Preview-r3
-AL2027.0.20261218.3-r99
-AL2027.0.20261218.3-Preview-r01
-EOF
-printf '%s\n' 'AL2027.0.20261218.3-Preview-r5' > "$FIXTURES/github-releases"
 : > "$GH_LOG"
-./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
-grep -qx 'ref=refs/tags/AL2027.0.20261218.3-Preview-r6' "$GH_LOG"
-grep -qx 'AL2027.0.20261218.3-Preview-r6' "$GH_LOG"
-grep -qx -- '--prerelease' "$GH_LOG"
-grep -qx -- '--verify-tag' "$GH_LOG"
-grep -qx -- '--latest=false' "$GH_LOG"
-if grep -qx -- '--target' "$GH_LOG"; then
-  echo "Revision release should use its reserved tag, not a target branch" >&2
-  exit 1
-fi
+./publish.sh 2027.0.20261218.3 --distro AL2027 --replace-assets
+cat > "$FIXTURES/expected-gh-log" <<'EOF'
+auth
+status
+release
+view
+AL2027.0.20261218.3-Preview
+--repo
+clarson/amazon-linux-wsl
+release
+upload
+AL2027.0.20261218.3-Preview
+./AL2027-Preview-x86_64.wsl
+./AL2027-Preview-arm64.wsl
+--repo
+clarson/amazon-linux-wsl
+--clobber
+release
+upload
+AL2027.0.20261218.3-Preview
+./DistributionInfo.json
+--repo
+clarson/amazon-linux-wsl
+--clobber
+EOF
+diff -u "$FIXTURES/expected-gh-log" "$GH_LOG"
 jq -e --arg x "$x86_hash" --arg a "$arm_hash" '
   .ModernDistributions.AmazonLinux[0] |
   .Amd64Url.Sha256 == $x and .Arm64Url.Sha256 == $a and
-  (.Amd64Url.Url | endswith("/AL2027.0.20261218.3-Preview-r6/AL2027-Preview-x86_64.wsl")) and
-  (.Arm64Url.Url | endswith("/AL2027.0.20261218.3-Preview-r6/AL2027-Preview-arm64.wsl"))
+  (.Amd64Url.Url | endswith("/AL2027.0.20261218.3-Preview/AL2027-Preview-x86_64.wsl")) and
+  (.Arm64Url.Url | endswith("/AL2027.0.20261218.3-Preview/AL2027-Preview-arm64.wsl"))
 ' DistributionInfo.json >/dev/null
-expect_failure "A numeric revision is required" ./distribution_info.sh 2027.0.20261218.3 --distro AL2027 --revision auto
-expect_failure "Invalid revision" ./distribution_info.sh 2027.0.20261218.3 --distro AL2027 --revision 0
-expect_failure "Invalid revision" ./distribution_info.sh 2027.0.20261218.3 --distro AL2027 --revision 1000000000
-expect_failure "Specify --revision once" ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision 1 --revision 2
-for failed_api in tags releases main reserve; do
+expect_failure "Specify an image version" ./publish.sh --distro AL2027 --replace-assets
+expect_failure "Specify --replace-assets only once" ./publish.sh 2027.0.20261218.3 --replace-assets --replace-assets
+expect_failure "Unknown option: --revision" ./publish.sh 2027.0.20261218.3 --revision auto
+expect_failure "Unknown option: --revision" ./distribution_info.sh 2027.0.20261218.3 --revision 1
+for failed_step in view images catalog; do
   : > "$GH_LOG"
-  case "$failed_api" in
-    tags) error="Cannot list existing release tags" ;;
-    releases) error="Cannot list existing releases" ;;
-    main) error="Cannot resolve the release repository" ;;
-    reserve) error="Cannot reserve AL2027.0.20261218.3-Preview-r6" ;;
+  case "$failed_step" in
+    view) error="Cannot find or access existing release" ;;
+    images) error="Failed to replace image assets" ;;
+    catalog) error="Failed to replace the catalog" ;;
   esac
-  expect_failure "$error" env TEST_GH_FAIL="$failed_api" ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
+  expect_failure "$error" env TEST_GH_FAIL="$failed_step" ./publish.sh 2027.0.20261218.3 --distro AL2027 --replace-assets
   if grep -qx 'create' "$GH_LOG"; then
-    echo "Release creation attempted after $failed_api failure" >&2
+    echo "Release creation attempted after $failed_step failure" >&2
+    exit 1
+  fi
+  if [ "$failed_step" = view ] && grep -qx 'upload' "$GH_LOG"; then
+    echo "Upload attempted for inaccessible release" >&2
+    exit 1
+  fi
+  if [ "$failed_step" = images ] && grep -qx './DistributionInfo.json' "$GH_LOG"; then
+    echo "Catalog uploaded after image upload failure" >&2
     exit 1
   fi
 done
-expect_failure "Invalid release repository commit ID" env TEST_MAIN_SHA=invalid ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
-expect_failure "The reserved tag or an incomplete release may remain" env TEST_GH_FAIL=create ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
-printf '%s\n' 'AL2027.0.20261218.3-Preview-r999999999' > "$FIXTURES/github-tags"
-expect_failure "Revision limit reached" ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
-printf '%s\n' 'AL2027.0.20261218.3-Preview-r1000000000' > "$FIXTURES/github-tags"
-expect_failure "Existing revision is too large" ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
-: > "$FIXTURES/github-tags"
-: > "$FIXTURES/github-releases"
 
 ./build-all.sh 2027.0.20261219.3 --distro AL2027
 test -f AL2027-x86_64.wsl
@@ -273,18 +269,17 @@ if grep -qx -- '--prerelease' "$GH_LOG"; then
   exit 1
 fi
 : > "$GH_LOG"
-./publish.sh 2023.12.20261219.0 --revision auto
-grep -qx 'ref=refs/tags/AL2023.12.20261219.0-r1' "$GH_LOG"
-grep -qx -- '--verify-tag' "$GH_LOG"
-grep -qx -- '--latest=false' "$GH_LOG"
-if grep -qx -- '--prerelease' "$GH_LOG"; then
-  echo "Stable revision was marked as a prerelease" >&2
+./publish.sh 2023.12.20261219.0 --replace-assets
+test "$(grep -xc 'AL2023.12.20261219.0' "$GH_LOG")" = 3
+test "$(grep -xc -- '--clobber' "$GH_LOG")" = 2
+if grep -qx 'create' "$GH_LOG" || grep -qx -- '--prerelease' "$GH_LOG"; then
+  echo "Stable replacement must not create or modify a release" >&2
   exit 1
 fi
 jq -e '
   .ModernDistributions.AmazonLinux[0] |
-  (.Amd64Url.Url | endswith("/AL2023.12.20261219.0-r1/AL2023-x86_64.wsl")) and
-  (.Arm64Url.Url | endswith("/AL2023.12.20261219.0-r1/AL2023-arm64.wsl"))
+  (.Amd64Url.Url | endswith("/AL2023.12.20261219.0/AL2023-x86_64.wsl")) and
+  (.Arm64Url.Url | endswith("/AL2023.12.20261219.0/AL2023-arm64.wsl"))
 ' DistributionInfo.json >/dev/null
 
 for arch in x86_64 arm64; do

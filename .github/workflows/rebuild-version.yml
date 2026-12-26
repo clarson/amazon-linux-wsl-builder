@@ -68,11 +68,11 @@ jobs:
           fi
           sudo ./build-all.sh "$VERSION" --distro "$DISTRO"
 
-      - name: Publish revision
+      - name: Replace release assets
         env:
           GH_TOKEN: ${{ secrets.AMAZON_LINUX_WSL_TOKEN }}
           DISTRO: ${{ inputs.distro }}
           VERSION: ${{ inputs.version }}
         run: |
           cd "$RUNNER_TEMP/amazon-linux-wsl-builder"
-          ./publish.sh "$VERSION" --distro "$DISTRO" --revision auto
+          ./publish.sh "$VERSION" --distro "$DISTRO" --replace-assets

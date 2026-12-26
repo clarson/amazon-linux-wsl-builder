@@ -2,13 +2,9 @@
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
 . "$SCRIPT_DIR/build-common.sh"
-parse_release_args "$@" || exit 1
+parse_build_args "$@" || exit 1
 if [ "${#POSITIONAL_ARGS[@]}" -gt 1 ]; then
-  echo "Usage: $0 [version] [--distro AL2023|AL2027] [--revision number]" >&2
-  exit 1
-fi
-if [ "$RELEASE_REVISION" = auto ]; then
-  echo "A numeric revision is required to generate distribution metadata." >&2
+  echo "Usage: $0 [version] [--distro AL2023|AL2027]" >&2
   exit 1
 fi
 resolve_build_version "${POSITIONAL_ARGS[0]:-}" || exit 1

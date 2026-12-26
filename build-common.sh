@@ -34,39 +34,10 @@ parse_build_args() {
   esac
 }
 
-parse_release_args() {
-  local revision_set=false
-  local args=()
-  RELEASE_REVISION=
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --revision)
-        if [ "$revision_set" = true ] || [ "$#" -lt 2 ]; then
-          echo "Specify --revision once, followed by auto or a positive revision number." >&2
-          return 1
-        fi
-        RELEASE_REVISION=$2
-        revision_set=true
-        shift 2
-        ;;
-      *) args+=("$1"); shift ;;
-    esac
-  done
-  if [ "$revision_set" = true ] &&
-    [[ "$RELEASE_REVISION" != auto && ! "$RELEASE_REVISION" =~ ^[1-9][0-9]{0,8}$ ]]; then
-    echo "Invalid revision: $RELEASE_REVISION" >&2
-    return 1
-  fi
-  parse_build_args "${args[@]}"
-}
-
 release_tag() {
   RELEASE_TAG="AL$BUILD_VERSION"
   if [ "$BUILD_STATUS" = preview ]; then
     RELEASE_TAG="$RELEASE_TAG-Preview"
-  fi
-  if [ -n "$RELEASE_REVISION" ]; then
-    RELEASE_TAG="$RELEASE_TAG-r$RELEASE_REVISION"
   fi
 }
 

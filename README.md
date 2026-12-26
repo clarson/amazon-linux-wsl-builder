@@ -73,21 +73,20 @@ Use a release-tagged catalog URL to select a particular distro; a shared
 non-prerelease. Existing preview releases remain previews after a stable
 release is published.
 
-To publish a rebuilt image without replacing an existing release, use:
+To replace the assets on an existing release with rebuilt images, use:
 
 ```sh
-./publish.sh 2023.11.20260413.0 --revision auto
+./publish.sh 2023.11.20260413.0 --replace-assets
+./publish.sh 2027.0.20261218.3 --distro AL2027 --replace-assets
 ```
 
-This chooses the next revision from existing tags and releases (including
-drafts), for example `AL2023.11.20260413.0-r1` or
-`AL2027.0.20261218.3-Preview-r1`. Its catalog URLs point to that revision;
-preview revisions remain prereleases. Revision releases are not marked as
-GitHub's latest release. The publisher reserves the revision tag before
-creating the release, and fails rather than overwriting an existing tag. A
-failed publication can leave a reserved tag or a partially uploaded release;
-the next automatic revision skips it. Review and remove incomplete releases
-manually if needed.
+Replacement requires an explicit version and an existing release matching the
+images' stable or preview status. It replaces both image assets and their
+`DistributionInfo.json`, without changing the release tag, prerelease status,
+or latest-release selection. URLs remain the same, but image checksums change.
+Replacement is not atomic: GitHub deletes old assets before uploading their
+replacements. An upload failure can leave assets missing or inconsistent;
+retry the replacement and verify the release before using it.
 
 ## Automated version checks
 
@@ -135,10 +134,9 @@ check the token's access to the release repository if the error persists.
 
 From the Actions tab, run `Rebuild an existing distro version`, choose the
 distro, and enter an existing Amazon Linux image version. The workflow builds
-both architectures and publishes the next revision without changing the
-current latest release. It uses the same token and concurrency group as the
-daily workflow. The requested upstream image and its packages must still be
-available.
+both architectures and replaces the assets on the matching existing release.
+It uses the same token and concurrency group as the daily workflow. The
+requested upstream image and its packages must still be available.
 
 ## Tests
 
