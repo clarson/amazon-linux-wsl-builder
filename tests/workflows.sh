@@ -415,13 +415,17 @@ if grep -Fq 'Automount the host file system on startup?' "$TEST_DIR/oobe.log"; t
   echo "Automount should not prompt during first-run setup" >&2
   exit 1
 fi
-grep -q 'wsl.exe --terminate TestDistro' "$TEST_DIR/oobe.log"
+grep -Fq 'exit Linux, then run these commands in Windows PowerShell' "$TEST_DIR/oobe.log"
+grep -Fxq "  wsl.exe --terminate 'TestDistro'" "$TEST_DIR/oobe.log"
+grep -Fxq "  wsl.exe --distribution 'TestDistro'" "$TEST_DIR/oobe.log"
 test ! -f "$OOBE_ROOT/root/.bash_profile"
 
 : > "$OOBE_ROOT/dnf.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
-printf 'testuser\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+printf 'testuser\n' | WSL_DISTRO_NAME="Test Distro's" bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 test "$(cat "$OOBE_ROOT/dnf.log")" = 'install -y glibc-langpack-en'
+grep -Fxq "  wsl.exe --terminate 'Test Distro''s'" "$TEST_DIR/oobe.log"
+grep -Fxq "  wsl.exe --distribution 'Test Distro''s'" "$TEST_DIR/oobe.log"
 
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
 sed -i 's/^enabled=true$/enabled=false/' "$OOBE_ROOT/etc/wsl.conf"

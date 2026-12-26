@@ -105,8 +105,9 @@ EOF
 
 echo 'Windows drives are mounted automatically by default.'
 echo 'To disable automount, set enabled=false under [automount] in /etc/wsl.conf, then restart the distribution.'
-echo Must hard restart wsl distro for locale and automount changes to take effect
-echo Run: wsl.exe --terminate "$WSL_DISTRO_NAME"
-echo Run: wsl.exe -d "$WSL_DISTRO_NAME"
+echo 'After setup, exit Linux, then run these commands in Windows PowerShell to apply the locale and automount settings:'
+powershell_distro=${WSL_DISTRO_NAME//\'/\'\'}
+printf "  wsl.exe --terminate '%s'\n" "$powershell_distro"
+printf "  wsl.exe --distribution '%s'\n" "$powershell_distro"
 
 [ ! -f /root/.bash_profile ] || rm /root/.bash_profile
