@@ -3,13 +3,6 @@ name: Rebuild an existing distro version
 on:
   workflow_dispatch:
     inputs:
-      distro:
-        description: Amazon Linux distro
-        type: choice
-        options:
-          - AL2023
-          - AL2027
-        required: true
       version:
         description: Image version or exact release tag (e.g. AL2027.0.20261218.3-Preview)
         type: string
@@ -42,6 +35,16 @@ jobs:
             "$RUNNER_TEMP/amazon-linux-wsl-builder"
           git -C "$RUNNER_TEMP/amazon-linux-wsl-builder" checkout --detach "$GITHUB_SHA"
 
+      - name: Determine distro from version
+        id: image
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/amazon-linux-wsl-builder"
+          . ./build-common.sh
+          infer_build_distro "$VERSION"
+          echo "distro=$BUILD_DISTRO" >> "$GITHUB_OUTPUT"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -58,20 +61,16 @@ jobs:
 
       - name: Build both architectures
         env:
-          DISTRO: ${{ inputs.distro }}
+          DISTRO: ${{ steps.image.outputs.distro }}
           VERSION: ${{ inputs.version }}
         run: |
           cd "$RUNNER_TEMP/amazon-linux-wsl-builder"
-          if [ -z "$VERSION" ]; then
-            echo "An image version is required." >&2
-            exit 1
-          fi
           sudo ./build-all.sh "$VERSION" --distro "$DISTRO"
 
       - name: Replace release assets
         env:
           GH_TOKEN: ${{ secrets.AMAZON_LINUX_WSL_TOKEN }}
-          DISTRO: ${{ inputs.distro }}
+          DISTRO: ${{ steps.image.outputs.distro }}
           VERSION: ${{ inputs.version }}
         run: |
           cd "$RUNNER_TEMP/amazon-linux-wsl-builder"

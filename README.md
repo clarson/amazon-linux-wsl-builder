@@ -138,10 +138,11 @@ check the token's access to the release repository if the error persists.
 
 ### Rebuild an existing version with GitHub Actions
 
-From the Actions tab, run `Rebuild an existing distro version`, choose the
-distro, and enter an existing Amazon Linux image version or exact release tag
-(for example `AL2027.0.20261218.3-Preview`). The workflow builds both
-architectures and replaces the assets on the matching existing release.
+From the Actions tab, run `Rebuild an existing distro version` and enter an
+existing Amazon Linux image version or exact release tag (for example
+`2023.12.20261219.0` or `AL2027.0.20261218.3-Preview`). The workflow infers
+the distro from the version, builds both architectures, and replaces the
+assets on the matching existing release.
 It uses the same token and concurrency group as the daily workflow. The
 requested upstream image and its packages must still be available.
 

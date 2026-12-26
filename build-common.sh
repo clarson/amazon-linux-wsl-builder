@@ -82,6 +82,17 @@ resolve_build_version() {
   BUILD_VERSION=$requested
 }
 
+infer_build_distro() {
+  local requested=${1:-} distro
+  case "$requested" in
+    2023.*|AL2023.*) distro=AL2023 ;;
+    2027.*|AL2027.*) distro=AL2027 ;;
+    *) echo "Cannot infer distro from image version or release tag: $requested" >&2; return 1 ;;
+  esac
+  parse_build_args --distro "$distro" || return 1
+  resolve_build_version "$requested"
+}
+
 artifact_prefix() {
   if [ "$1" = preview ]; then
     ARTIFACT_PREFIX="$BUILD_DISTRO-Preview"

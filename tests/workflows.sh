@@ -150,6 +150,24 @@ expect_failure() {
 }
 
 cd "$TEST_DIR/work"
+check_inferred_distro() (
+  . ./build-common.sh
+  infer_build_distro "$1" || return 1
+  if [ "$BUILD_DISTRO" != "$2" ] || [ "$BUILD_VERSION" != "$3" ]; then
+    echo "Incorrect distro or version inferred from $1" >&2
+    return 1
+  fi
+)
+check_inferred_distro 2023.12.20261219.0 AL2023 2023.12.20261219.0
+check_inferred_distro AL2023.12.20261219.0 AL2023 2023.12.20261219.0
+check_inferred_distro 2027.0.20261218.3 AL2027 2027.0.20261218.3
+check_inferred_distro AL2027.0.20261218.3 AL2027 2027.0.20261218.3
+check_inferred_distro AL2027.0.20261218.3-Preview AL2027 2027.0.20261218.3
+expect_failure "Cannot infer distro" check_inferred_distro "" AL2027 ""
+expect_failure "Cannot infer distro" check_inferred_distro AL2028.0.20261218.3 AL2027 ""
+expect_failure "Invalid AL2027 image version" check_inferred_distro AL2027.invalid AL2027 ""
+expect_failure "Invalid AL2023 image version" check_inferred_distro AL2023.12.20261219.0-Preview AL2023 ""
+
 ./build-all.sh AL2027.0.20261218.3-Preview --distro AL2027
 test -f AL2027-Preview-x86_64.wsl
 test -f AL2027-Preview-arm64.wsl
