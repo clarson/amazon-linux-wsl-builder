@@ -164,6 +164,7 @@ case "$BUILD_DISTRO" in
   AL2023) prepare_al2023_rootfs ;;
   AL2027) prepare_al2027_rootfs ;;
 esac || exit 1
+validate_requested_release || exit 1
 install_first_run_dependencies || exit 1
 artifact_prefix "$BUILD_STATUS"
 

@@ -41,8 +41,19 @@ release_tag() {
   fi
 }
 
+validate_requested_release() {
+  if [ -n "$REQUESTED_RELEASE_TAG" ]; then
+    release_tag
+    if [ "$REQUESTED_RELEASE_TAG" != "$RELEASE_TAG" ]; then
+      echo "Requested release $REQUESTED_RELEASE_TAG does not match image release $RELEASE_TAG." >&2
+      return 1
+    fi
+  fi
+}
+
 resolve_build_version() {
-  local requested=$1 latest
+  local requested=$1 latest original
+  REQUESTED_RELEASE_TAG=
   if [ -z "$requested" ]; then
     latest=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$IMAGE_BASE/latest/") || {
       echo "Cannot determine the latest $BUILD_DISTRO image version." >&2
@@ -52,8 +63,20 @@ resolve_build_version() {
     requested=${latest##*/}
   fi
 
+  original=$requested
+  if [[ "$requested" == AL* ]]; then
+    REQUESTED_RELEASE_TAG=$requested
+    requested=${requested#AL}
+    if [[ "$requested" == *-Preview ]]; then
+      if [ "$BUILD_DISTRO" != AL2027 ]; then
+        echo "Invalid $BUILD_DISTRO image version or release tag: $original" >&2
+        return 1
+      fi
+      requested=${requested%-Preview}
+    fi
+  fi
   if [[ ! "$requested" =~ ^${BUILD_DISTRO#AL}\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Invalid $BUILD_DISTRO image version: $requested" >&2
+    echo "Invalid $BUILD_DISTRO image version or release tag: $original" >&2
     return 1
   fi
   BUILD_VERSION=$requested
@@ -108,4 +131,5 @@ select_artifacts() {
   fi
   BUILD_STATUS=$selected_status
   artifact_prefix "$BUILD_STATUS"
+  validate_requested_release
 }

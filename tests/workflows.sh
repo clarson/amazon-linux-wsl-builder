@@ -150,7 +150,7 @@ expect_failure() {
 }
 
 cd "$TEST_DIR/work"
-./build-all.sh --distro AL2027
+./build-all.sh AL2027.0.20261218.3-Preview --distro AL2027
 test -f AL2027-Preview-x86_64.wsl
 test -f AL2027-Preview-arm64.wsl
 tar -xOzf AL2027-Preview-x86_64.wsl ./etc/wsl-distribution.conf | tr -d '\r' | grep -q '^defaultName = AL2027-Preview$'
@@ -169,7 +169,7 @@ jq -e --arg x "$x86_hash" --arg a "$arm_hash" '
 grep -qx -- '--prerelease' "$GH_LOG"
 
 : > "$GH_LOG"
-./publish.sh 2027.0.20261218.3 --distro AL2027 --replace-assets
+./publish.sh AL2027.0.20261218.3-Preview --distro AL2027 --replace-assets
 cat > "$FIXTURES/expected-gh-log" <<'EOF'
 auth
 status
@@ -201,6 +201,16 @@ jq -e --arg x "$x86_hash" --arg a "$arm_hash" '
   (.Amd64Url.Url | endswith("/AL2027.0.20261218.3-Preview/AL2027-Preview-x86_64.wsl")) and
   (.Arm64Url.Url | endswith("/AL2027.0.20261218.3-Preview/AL2027-Preview-arm64.wsl"))
 ' DistributionInfo.json >/dev/null
+./distribution_info.sh AL2027.0.20261218.3-Preview --distro AL2027
+: > "$GH_LOG"
+expect_failure "Requested release AL2027.0.20261218.3 does not match image release AL2027.0.20261218.3-Preview" \
+  ./publish.sh AL2027.0.20261218.3 --distro AL2027 --replace-assets
+test ! -s "$GH_LOG"
+expect_failure "Requested release AL2027.0.20261218.3 does not match image release AL2027.0.20261218.3-Preview" \
+  ./build-all.sh AL2027.0.20261218.3 --distro AL2027
+expect_failure "Invalid AL2027 image version" ./build-all.sh AL2023.12.20261219.0 --distro AL2027
+expect_failure "Invalid AL2027 image version" ./build-all.sh AL2027.0.20261218.3-Preview-extra --distro AL2027
+expect_failure "Invalid AL2023 image version" ./build-all.sh AL2023.12.20261219.0-Preview --distro AL2023
 expect_failure "Specify an image version" ./publish.sh --distro AL2027 --replace-assets
 expect_failure "Specify --replace-assets only once" ./publish.sh 2027.0.20261218.3 --replace-assets --replace-assets
 expect_failure "Unknown option: --revision" ./publish.sh 2027.0.20261218.3 --revision auto
@@ -230,6 +240,11 @@ done
 ./build-all.sh 2027.0.20261219.3 --distro AL2027
 test -f AL2027-x86_64.wsl
 test -f AL2027-arm64.wsl
+./distribution_info.sh AL2027.0.20261219.3 --distro AL2027
+: > "$GH_LOG"
+expect_failure "Requested release AL2027.0.20261219.3-Preview does not match image release AL2027.0.20261219.3" \
+  ./publish.sh AL2027.0.20261219.3-Preview --distro AL2027 --replace-assets
+test ! -s "$GH_LOG"
 : > "$GH_LOG"
 ./publish.sh 2027.0.20261219.3 --distro AL2027
 if grep -qx -- '--prerelease' "$GH_LOG"; then
@@ -269,7 +284,7 @@ if grep -qx -- '--prerelease' "$GH_LOG"; then
   exit 1
 fi
 : > "$GH_LOG"
-./publish.sh 2023.12.20261219.0 --replace-assets
+./publish.sh AL2023.12.20261219.0 --replace-assets
 test "$(grep -xc 'AL2023.12.20261219.0' "$GH_LOG")" = 3
 test "$(grep -xc -- '--clobber' "$GH_LOG")" = 2
 if grep -qx 'create' "$GH_LOG" || grep -qx -- '--prerelease' "$GH_LOG"; then

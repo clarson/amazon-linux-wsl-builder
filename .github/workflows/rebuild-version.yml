@@ -11,7 +11,7 @@ on:
           - AL2027
         required: true
       version:
-        description: Existing Amazon Linux image version (for example 2023.11.20260413.0)
+        description: Image version or exact release tag (e.g. AL2027.0.20261218.3-Preview)
         type: string
         required: true
 
