@@ -35,10 +35,17 @@ To clean artifacts for a distro, run `./build.sh clean` for AL2023 or
 `./build.sh clean --distro AL2027` for AL2027. Both commands also remove the
 local `DistributionInfo.json`.
 
-During first-run setup, you can enable automatic mounting of fixed Windows
-drives. WSL handles this for both WSL 1 and WSL 2; the Linux `autofs` package
-is not required. First-run setup installs `util-linux-core` if the image lacks
-the `mount` utility. Restart the distribution to apply the change.
+First-run setup mounts `C:` to read the Windows user's regional format using
+Windows PowerShell at its standard `C:\Windows` location. It installs the
+matching `glibc-langpack` and writes the Linux locale to `/etc/locale.conf`.
+If the culture cannot be mapped, setup offers `C.UTF-8` as a fallback. It
+reports an error if PowerShell is unavailable or the language package cannot
+be installed.
+Automatic mounting of fixed Windows drives is enabled by default; you can
+decline it during setup. WSL handles mounting without the Linux `autofs`
+package. Setup installs `util-linux-core` if the image lacks the `mount`
+utility. WSL can report an initial mount failure before setup installs it.
+Restart the distribution to apply the locale and automount settings.
 
 ## Publishing
 

@@ -78,18 +78,14 @@ function Invoke-GuestScript {
 $setupScript = @'
 set -eu
 grep -qx 'DISTRO=__DISTRO__' /usr/lib/wsl/amazon-linux-build-info
-grep -qx 'enabled=false' /etc/wsl.conf
 command -v rpm >/dev/null
 if rpm -q autofs >/dev/null 2>&1; then
   echo 'autofs is already installed in the image' >&2
   exit 1
 fi
-if grep -qs ' __MOUNT__ ' /proc/mounts; then
-  echo 'Windows drive was mounted before enabling automount' >&2
-  exit 1
-fi
 printf 'wsltest\ny\n' | /bin/bash /etc/oobe.sh
 grep -qx 'default=wsltest' /etc/wsl.conf
+grep -qx 'LANG=__LOCALE__' /etc/locale.conf
 test -x /usr/bin/mount
 if grep -qx 'enabled=false' /etc/wsl.conf; then
   echo 'Automount was not enabled' >&2
@@ -104,6 +100,8 @@ fi
 $verifyScript = @'
 set -eu
 test "$(id -u)" = 1000
+test "$LANG" = '__LOCALE__'
+test "$(locale charmap)" = UTF-8
 grep -q ' __MOUNT__ ' /proc/mounts
 marker=$(printf '%s' __MARKER__ | base64 -d)
 test -f "$marker"
@@ -116,6 +114,11 @@ echo 'Windows drive is mounted without autofs'
 '@
 
 $runId = [guid]::NewGuid().ToString("N")
+$windowsLocale = [System.Globalization.CultureInfo]::CurrentCulture.Name
+if ($windowsLocale -cnotmatch '^([a-z]{2,3})-([A-Z]{2})$') {
+    throw "Unsupported Windows locale for this test: $windowsLocale"
+}
+$linuxLocale = "$($Matches[1])_$($Matches[2]).UTF-8"
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) "amazon-linux-wsl-test-$runId"
 if (Test-Path -LiteralPath $testRoot) {
     throw "Test directory already exists: $testRoot"
@@ -147,10 +150,10 @@ try {
                 $checkingStartup = $true
                 $null = Invoke-Wsl @("--distribution", $name, "--exec", "/bin/bash", "-c", "true")
                 $checkingStartup = $false
-                $setup = $setupScript.Replace("__DISTRO__", $distro).Replace("__MOUNT__", $mount)
+                $setup = $setupScript.Replace("__DISTRO__", $distro).Replace("__MOUNT__", $mount).Replace("__LOCALE__", $linuxLocale)
                 $null = Invoke-GuestScript $name $setup
                 Invoke-Wsl @("--terminate", $name) | Out-Host
-                $verify = $verifyScript.Replace("__MOUNT__", $mount).Replace("__MARKER__", $encodedMarker)
+                $verify = $verifyScript.Replace("__MOUNT__", $mount).Replace("__MARKER__", $encodedMarker).Replace("__LOCALE__", $linuxLocale)
                 Invoke-GuestScript $name $verify | Out-Host
                 Write-Host "PASS: $distro on WSL $version"
                 if ($isArm64 -and $version -eq 1) {

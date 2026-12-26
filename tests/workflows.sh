@@ -144,6 +144,7 @@ expect_failure "Invalid AL2027 image version" ./build.sh x86_64 2023.12.20261219
 ./build-all.sh
 test -f AL2023-x86_64.wsl
 test -f AL2023-arm64.wsl
+tar -xOzf AL2023-x86_64.wsl ./etc/locale.conf | grep -qx 'LANG=C.UTF-8'
 ./distribution_info.sh 2023.12.20261219.0
 x86_hash=$(sha256sum AL2023-x86_64.wsl | cut -d ' ' -f 1)
 arm_hash=$(sha256sum AL2023-arm64.wsl | cut -d ' ' -f 1)
@@ -191,31 +192,62 @@ expect_failure "Cannot find ImageMagick: install magick or convert" \
 OOBE_ROOT="$TEST_DIR/oobe-root"
 export OOBE_ROOT
 mkdir -p "$OOBE_ROOT/usr/bin" "$OOBE_ROOT/usr/sbin" "$OOBE_ROOT/etc" "$OOBE_ROOT/root"
+mkdir -p "$OOBE_ROOT/windows"
+printf 'C: /mnt/c drvfs rw 0 0\n' > "$OOBE_ROOT/mounts"
+cat > "$OOBE_ROOT/windows/powershell.exe" <<'EOF'
+#!/bin/bash
+cat >/dev/null
+if [ "${TEST_POWERSHELL_FAIL:-0}" = 1 ]; then exit 1; fi
+printf '%s\r\n' "${TEST_WINDOWS_LOCALE:-en-US}"
+EOF
+cat > "$TEST_DIR/bin/locale" <<'EOF'
+#!/bin/bash
+printf '%s\n' C C.utf8 POSIX "${TEST_LINUX_LOCALE:-en_US.utf8}"
+EOF
 for command in adduser usermod sudo; do
   printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/sbin/$command"
 done
+cat > "$OOBE_ROOT/usr/sbin/adduser" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$OOBE_ROOT/adduser.log"
+EOF
 printf '#!/bin/bash\nexit 2\n' > "$TEST_DIR/bin/getent"
 cat > "$TEST_DIR/bin/dnf" <<'EOF'
 #!/bin/bash
-printf '%s\n' "$*" >> "$OOBE_ROOT/dnf.log"
-if [ "$*" != 'install -y util-linux-core' ]; then
-  echo "Unexpected dnf invocation: $*" >&2
-  exit 1
+if [ "$1" = '-q' ]; then
+  case "${!#}" in
+    glibc-langpack-en|glibc-langpack-de) printf '%s\n' "${!#}" ;;
+    glibc-langpack-zz) ;;
+    *) echo "Unexpected dnf query: $*" >&2; exit 1 ;;
+  esac
+  exit
 fi
-printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/bin/mount"
-chmod +x "$OOBE_ROOT/usr/bin/mount"
+printf '%s\n' "$*" >> "$OOBE_ROOT/dnf.log"
+case "$*" in
+  'install -y glibc-langpack-en'|'install -y glibc-langpack-de') ;;
+  'install -y util-linux-core')
+    printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/bin/mount"
+    chmod +x "$OOBE_ROOT/usr/bin/mount"
+    ;;
+  *) echo "Unexpected dnf invocation: $*" >&2; exit 1 ;;
+esac
 EOF
-chmod +x "$OOBE_ROOT/usr/sbin/"* "$TEST_DIR/bin/getent" "$TEST_DIR/bin/dnf"
+chmod +x "$OOBE_ROOT/usr/sbin/"* "$OOBE_ROOT/windows/powershell.exe" "$TEST_DIR/bin/getent" "$TEST_DIR/bin/dnf" "$TEST_DIR/bin/locale"
 sed -e "s|/usr/sbin/|$OOBE_ROOT/usr/sbin/|g" \
   -e "s|/usr/bin/mount|$OOBE_ROOT/usr/bin/mount|g" \
+  -e "s|/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe|$OOBE_ROOT/windows/powershell.exe|g" \
+  -e "s|/proc/mounts|$OOBE_ROOT/mounts|g" \
   -e "s|/etc/wsl.conf|$OOBE_ROOT/etc/wsl.conf|g" \
+  -e "s|/etc/locale.conf|$OOBE_ROOT/etc/locale.conf|g" \
   -e "s|/root/.bash_profile|$OOBE_ROOT/root/.bash_profile|g" \
   "$REPO/oobe.sh" > "$TEST_DIR/oobe.sh"
 
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
 touch "$OOBE_ROOT/root/.bash_profile"
 printf 'testuser\ny\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
-test "$(cat "$OOBE_ROOT/dnf.log")" = 'install -y util-linux-core'
+grep -qx 'install -y glibc-langpack-en' "$OOBE_ROOT/dnf.log"
+grep -qx 'install -y util-linux-core' "$OOBE_ROOT/dnf.log"
+grep -qx 'LANG=en_US.UTF-8' "$OOBE_ROOT/etc/locale.conf"
 grep -qx 'default=testuser' "$OOBE_ROOT/etc/wsl.conf"
 grep -qx 'mountFsTab=false' "$OOBE_ROOT/etc/wsl.conf"
 if grep -qx 'enabled=false' "$OOBE_ROOT/etc/wsl.conf" || grep -qx '\[interop\]' "$OOBE_ROOT/etc/wsl.conf"; then
@@ -228,16 +260,51 @@ test ! -f "$OOBE_ROOT/root/.bash_profile"
 : > "$OOBE_ROOT/dnf.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
 printf 'testuser\ny\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
-test ! -s "$OOBE_ROOT/dnf.log"
+test "$(cat "$OOBE_ROOT/dnf.log")" = 'install -y glibc-langpack-en'
 
 rm "$OOBE_ROOT/usr/bin/mount"
+: > "$OOBE_ROOT/dnf.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
 printf 'testuser\nn\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
-test ! -s "$OOBE_ROOT/dnf.log"
+grep -qx 'install -y glibc-langpack-en' "$OOBE_ROOT/dnf.log"
+grep -qx 'install -y util-linux-core' "$OOBE_ROOT/dnf.log"
 grep -qx 'enabled=false' "$OOBE_ROOT/etc/wsl.conf"
 grep -qx 'appendWindowsPath=false' "$OOBE_ROOT/etc/wsl.conf"
-if grep -q 'wsl.exe --terminate' "$TEST_DIR/oobe.log"; then
-  echo "Automount restart was requested after declining" >&2
+grep -q 'wsl.exe --terminate TestDistro' "$TEST_DIR/oobe.log"
+
+: > "$OOBE_ROOT/dnf.log"
+tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
+printf 'testuser\n\n' | env TEST_WINDOWS_LOCALE=de-DE TEST_LINUX_LOCALE=de_DE.utf8 \
+  WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+grep -qx 'install -y glibc-langpack-de' "$OOBE_ROOT/dnf.log"
+grep -qx 'LANG=de_DE.UTF-8' "$OOBE_ROOT/etc/locale.conf"
+if grep -qx 'enabled=false' "$OOBE_ROOT/etc/wsl.conf"; then
+  echo "Automount was not enabled by default" >&2
   exit 1
 fi
+
+expect_failure "Could not read the Windows user locale" \
+  env TEST_POWERSHELL_FAIL=1 WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh"
+expect_failure "Cannot automatically map Windows locale" \
+  env TEST_WINDOWS_LOCALE=zh-Hans-CN WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" <<< 'n'
+expect_failure "is not available as en_US.UTF-8" \
+  env TEST_LINUX_LOCALE=fr_FR.utf8 WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" <<< 'n'
+expect_failure "No Amazon Linux language package" \
+  env TEST_WINDOWS_LOCALE=zz-ZZ WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" <<< 'n'
+
+tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
+printf 'y\ntestuser\nn\n' | env TEST_WINDOWS_LOCALE=zh-Hans-CN \
+  WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log" 2> "$TEST_DIR/oobe.err"
+grep -q "Cannot automatically map Windows locale" "$TEST_DIR/oobe.err"
+grep -qx 'LANG=C.UTF-8' "$OOBE_ROOT/etc/locale.conf"
+grep -qx 'default=testuser' "$OOBE_ROOT/etc/wsl.conf"
+
+: > "$OOBE_ROOT/adduser.log"
+tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
+printf '\n   \ntestuser\nn\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
+test "$(grep -c '^Username cannot be empty\.$' "$TEST_DIR/oobe.log")" -eq 2
+test "$(cat "$OOBE_ROOT/adduser.log")" = '--uid 1000 testuser'
+grep -qx 'default=testuser' "$OOBE_ROOT/etc/wsl.conf"
+expect_failure "No username provided; setup cancelled." \
+  env WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" < /dev/null
 echo "Workflow tests passed"

@@ -135,6 +135,7 @@ cd "$TEMP_DIR/rootfs" || exit 1
 mkdir -p usr/lib/wsl etc/sudoers.d || exit 1
 printf 'DISTRO=%s\nVERSION=%s\nSTATUS=%s\n' "$BUILD_DISTRO" "$BUILD_VERSION" "$BUILD_STATUS" \
   > usr/lib/wsl/amazon-linux-build-info || exit 1
+printf 'LANG=C.UTF-8\n' > etc/locale.conf || exit 1
 printf '%%adm\tALL=(ALL)\tNOPASSWD: ALL\n' > etc/sudoers.d/adm || exit 1
 chmod 400 etc/sudoers.d/adm || exit 1
 sed "s/{BUILD_DISTRO}/$ARTIFACT_PREFIX/g" "$LASTDIR/wsl-distribution.conf" > etc/wsl-distribution.conf || exit 1
