@@ -67,6 +67,41 @@ prepare_al2027_rootfs() {
   esac
 }
 
+install_first_run_dependencies() {
+  local rootfs="$TEMP_DIR/rootfs"
+  local had_resolv=false
+
+  if ! chroot "$rootfs" /usr/bin/true; then
+    echo "Cannot execute $BUILD_ARCH programs in the image; configure QEMU binfmt for cross-architecture builds." >&2
+    return 1
+  fi
+
+  if [ -e "$rootfs/etc/resolv.conf" ] || [ -L "$rootfs/etc/resolv.conf" ]; then
+    mv "$rootfs/etc/resolv.conf" "$TEMP_DIR/resolv.conf.original" || return 1
+    had_resolv=true
+  fi
+  cp -L /etc/resolv.conf "$rootfs/etc/resolv.conf" || return 1
+
+  if ! unshare --mount --propagation private bash -c '
+    set -e
+    rootfs=$1
+    mount -t proc proc "$rootfs/proc"
+    mount --rbind /dev "$rootfs/dev"
+    chroot "$rootfs" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 \
+      /usr/bin/dnf install -y util-linux-core shadow-utils sudo
+    chroot "$rootfs" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 \
+      /usr/bin/dnf clean all
+  ' bash "$rootfs"; then
+    echo "Failed to install first-run dependencies in the $BUILD_DISTRO image." >&2
+    return 1
+  fi
+
+  rm "$rootfs/etc/resolv.conf" || return 1
+  if [ "$had_resolv" = true ]; then
+    mv "$TEMP_DIR/resolv.conf.original" "$rootfs/etc/resolv.conf" || return 1
+  fi
+}
+
 if [ "${1:-}" = clean ]; then
   shift
   parse_build_args "$@" || exit 1
@@ -105,7 +140,7 @@ for file in terminal-profile.json wsl.conf wsl-distribution.conf ec2icon.svg oob
 done
 
 resolve_build_version "${POSITIONAL_ARGS[1]:-}" || exit 1
-for command in curl tar wget; do
+for command in curl tar wget chroot mount unshare; do
   if ! command -v "$command" >/dev/null; then
     echo "Cannot find $command" >&2
     exit 1
@@ -129,6 +164,7 @@ case "$BUILD_DISTRO" in
   AL2023) prepare_al2023_rootfs ;;
   AL2027) prepare_al2027_rootfs ;;
 esac || exit 1
+install_first_run_dependencies || exit 1
 artifact_prefix "$BUILD_STATUS"
 
 cd "$TEMP_DIR/rootfs" || exit 1

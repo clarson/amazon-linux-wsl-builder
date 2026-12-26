@@ -1,0 +1,78 @@
+name: Rebuild an existing distro version
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: Amazon Linux distro
+        type: choice
+        options:
+          - AL2023
+          - AL2027
+        required: true
+      version:
+        description: Existing Amazon Linux image version (for example 2023.11.20260413.0)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amazon-linux-distro-update
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check publishing credentials
+        env:
+          GH_TOKEN: ${{ secrets.AMAZON_LINUX_WSL_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Set the AMAZON_LINUX_WSL_TOKEN repository secret to publish releases." >&2
+            exit 1
+          fi
+
+      - name: Clone repository
+        run: |
+          git clone --branch "$GITHUB_REF_NAME" --single-branch \
+            "https://github.com/${GITHUB_REPOSITORY}.git" \
+            "$RUNNER_TEMP/amazon-linux-wsl-builder"
+          git -C "$RUNNER_TEMP/amazon-linux-wsl-builder" checkout --detach "$GITHUB_SHA"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes gh imagemagick jq librsvg2-bin qemu-user-static
+          sudo /usr/lib/systemd/systemd-binfmt /usr/lib/binfmt.d/qemu-aarch64.conf
+          grep -qx 'enabled' /proc/sys/fs/binfmt_misc/qemu-aarch64
+          grep -q '^flags: .*F' /proc/sys/fs/binfmt_misc/qemu-aarch64
+
+      - name: Test build and version-check scripts
+        run: |
+          cd "$RUNNER_TEMP/amazon-linux-wsl-builder"
+          bash tests/check-version.sh
+          sudo env -u SUDO_USER bash tests/workflows.sh
+
+      - name: Build both architectures
+        env:
+          DISTRO: ${{ inputs.distro }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/amazon-linux-wsl-builder"
+          if [ -z "$VERSION" ]; then
+            echo "An image version is required." >&2
+            exit 1
+          fi
+          sudo ./build-all.sh "$VERSION" --distro "$DISTRO"
+
+      - name: Publish revision
+        env:
+          GH_TOKEN: ${{ secrets.AMAZON_LINUX_WSL_TOKEN }}
+          DISTRO: ${{ inputs.distro }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          cd "$RUNNER_TEMP/amazon-linux-wsl-builder"
+          ./publish.sh "$VERSION" --distro "$DISTRO" --revision auto

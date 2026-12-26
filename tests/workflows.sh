@@ -51,6 +51,64 @@ EOF
 cat > "$TEST_DIR/bin/gh" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$@" >> "$GH_LOG"
+case "$1 $2" in
+  'api --paginate')
+    case "$3" in
+      *'/tags?'*)
+        [ "${TEST_GH_FAIL:-}" != tags ] || exit 1
+        cat "$FIXTURES/github-tags"
+        ;;
+      *'/releases?'*)
+        [ "${TEST_GH_FAIL:-}" != releases ] || exit 1
+        cat "$FIXTURES/github-releases"
+        ;;
+      *) echo "Unexpected API request: $*" >&2; exit 1 ;;
+    esac
+    ;;
+  'api repos/clarson/amazon-linux-wsl/git/ref/heads/main')
+    [ "${TEST_GH_FAIL:-}" != main ] || exit 1
+    printf '%s\n' "${TEST_MAIN_SHA:-0123456789abcdef0123456789abcdef01234567}"
+    ;;
+  'api --method')
+    [ "${TEST_GH_FAIL:-}" != reserve ] || exit 1
+    ;;
+  'release create')
+    [ "${TEST_GH_FAIL:-}" != create ] || exit 1
+    ;;
+esac
+EOF
+: > "$FIXTURES/github-tags"
+: > "$FIXTURES/github-releases"
+cat > "$TEST_DIR/bin/unshare" <<'EOF'
+#!/bin/bash
+[ "$1" = --mount ] && [ "$2" = --propagation ] && [ "$3" = private ] || exit 1
+shift 3
+exec "$@"
+EOF
+cat > "$TEST_DIR/bin/mount" <<'EOF'
+#!/bin/bash
+case "$*" in
+  '-t proc proc '*|'--rbind /dev '*) exit 0 ;;
+  *) echo "Unexpected mount: $*" >&2; exit 1 ;;
+esac
+EOF
+cat > "$TEST_DIR/bin/chroot" <<'EOF'
+#!/bin/bash
+root=$1
+shift
+case "$*" in
+  /usr/bin/true) [ "${TEST_CHROOT_FAIL:-0}" != 1 ] ;;
+  '/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 /usr/bin/dnf install -y util-linux-core shadow-utils sudo')
+    [ "${TEST_PACKAGE_FAIL:-0}" != 1 ] || exit 1
+    mkdir -p "$root/usr/bin" "$root/usr/sbin"
+    for path in usr/bin/mount usr/bin/sudo usr/sbin/adduser usr/sbin/usermod; do
+      printf '#!/bin/bash\nexit 0\n' > "$root/$path"
+      chmod +x "$root/$path"
+    done
+    ;;
+  '/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 /usr/bin/dnf clean all') ;;
+  *) echo "Unexpected chroot command: $*" >&2; exit 1 ;;
+esac
 EOF
 chmod +x "$TEST_DIR/bin/"*
 
@@ -59,7 +117,8 @@ make_image() {
   local image_dir="$TEST_DIR/image-$version-$arch"
   local name=al2027-preview-container
   case "$release_type" in stable|lts) name=al2027-container ;; esac
-  mkdir -p "$image_dir/rootfs/usr/lib" "$image_dir/rootfs/root"
+  mkdir -p "$image_dir/rootfs/usr/lib" "$image_dir/rootfs/root" "$image_dir/rootfs/etc"
+  printf 'original resolver\n' > "$image_dir/rootfs/etc/resolv.conf"
   printf 'NAME="Amazon Linux"\n' > "$image_dir/rootfs/usr/lib/os-release"
   if [ "$release_type" != missing ]; then
     printf 'RELEASE_TYPE=%s\n' "$release_type" >> "$image_dir/rootfs/usr/lib/os-release"
@@ -82,7 +141,7 @@ make_image 2027.0.20261221.3 x86_64 development 2
 make_image 2027.0.20261222.3 x86_64 missing
 make_image 2027.0.20261223.3 x86_64 lts
 make_image 2027.0.20261223.3 arm64 experiment
-mkdir -p "$TEST_DIR/al2023/usr/lib" "$TEST_DIR/al2023/root"
+mkdir -p "$TEST_DIR/al2023/usr/lib" "$TEST_DIR/al2023/root" "$TEST_DIR/al2023/etc"
 printf 'NAME="Amazon Linux"\n' > "$TEST_DIR/al2023/usr/lib/os-release"
 for arch in x86_64 arm64; do
   tar -cJf "$FIXTURES/al2023-container-2023.12.20261219.0-$arch.tar.xz" -C "$TEST_DIR/al2023" .
@@ -107,6 +166,8 @@ cd "$TEST_DIR/work"
 test -f AL2027-Preview-x86_64.wsl
 test -f AL2027-Preview-arm64.wsl
 tar -xOzf AL2027-Preview-x86_64.wsl ./etc/wsl-distribution.conf | tr -d '\r' | grep -q '^defaultName = AL2027-Preview$'
+test "$(tar -xOzf AL2027-Preview-x86_64.wsl ./etc/resolv.conf)" = 'original resolver'
+tar -tzf AL2027-Preview-x86_64.wsl | grep -qx './usr/bin/sudo'
 ./distribution_info.sh 2027.0.20261218.3 --distro AL2027
 x86_hash=$(sha256sum AL2027-Preview-x86_64.wsl | cut -d ' ' -f 1)
 arm_hash=$(sha256sum AL2027-Preview-arm64.wsl | cut -d ' ' -f 1)
@@ -118,6 +179,57 @@ jq -e --arg x "$x86_hash" --arg a "$arm_hash" '
 ' DistributionInfo.json >/dev/null
 ./publish.sh 2027.0.20261218.3 --distro AL2027
 grep -qx -- '--prerelease' "$GH_LOG"
+
+cat > "$FIXTURES/github-tags" <<'EOF'
+AL2027.0.20261218.3-Preview-r1
+AL2027.0.20261218.3-Preview-r3
+AL2027.0.20261218.3-r99
+AL2027.0.20261218.3-Preview-r01
+EOF
+printf '%s\n' 'AL2027.0.20261218.3-Preview-r5' > "$FIXTURES/github-releases"
+: > "$GH_LOG"
+./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
+grep -qx 'ref=refs/tags/AL2027.0.20261218.3-Preview-r6' "$GH_LOG"
+grep -qx 'AL2027.0.20261218.3-Preview-r6' "$GH_LOG"
+grep -qx -- '--prerelease' "$GH_LOG"
+grep -qx -- '--verify-tag' "$GH_LOG"
+grep -qx -- '--latest=false' "$GH_LOG"
+if grep -qx -- '--target' "$GH_LOG"; then
+  echo "Revision release should use its reserved tag, not a target branch" >&2
+  exit 1
+fi
+jq -e --arg x "$x86_hash" --arg a "$arm_hash" '
+  .ModernDistributions.AmazonLinux[0] |
+  .Amd64Url.Sha256 == $x and .Arm64Url.Sha256 == $a and
+  (.Amd64Url.Url | endswith("/AL2027.0.20261218.3-Preview-r6/AL2027-Preview-x86_64.wsl")) and
+  (.Arm64Url.Url | endswith("/AL2027.0.20261218.3-Preview-r6/AL2027-Preview-arm64.wsl"))
+' DistributionInfo.json >/dev/null
+expect_failure "A numeric revision is required" ./distribution_info.sh 2027.0.20261218.3 --distro AL2027 --revision auto
+expect_failure "Invalid revision" ./distribution_info.sh 2027.0.20261218.3 --distro AL2027 --revision 0
+expect_failure "Invalid revision" ./distribution_info.sh 2027.0.20261218.3 --distro AL2027 --revision 1000000000
+expect_failure "Specify --revision once" ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision 1 --revision 2
+for failed_api in tags releases main reserve; do
+  : > "$GH_LOG"
+  case "$failed_api" in
+    tags) error="Cannot list existing release tags" ;;
+    releases) error="Cannot list existing releases" ;;
+    main) error="Cannot resolve the release repository" ;;
+    reserve) error="Cannot reserve AL2027.0.20261218.3-Preview-r6" ;;
+  esac
+  expect_failure "$error" env TEST_GH_FAIL="$failed_api" ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
+  if grep -qx 'create' "$GH_LOG"; then
+    echo "Release creation attempted after $failed_api failure" >&2
+    exit 1
+  fi
+done
+expect_failure "Invalid release repository commit ID" env TEST_MAIN_SHA=invalid ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
+expect_failure "The reserved tag or an incomplete release may remain" env TEST_GH_FAIL=create ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
+printf '%s\n' 'AL2027.0.20261218.3-Preview-r999999999' > "$FIXTURES/github-tags"
+expect_failure "Revision limit reached" ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
+printf '%s\n' 'AL2027.0.20261218.3-Preview-r1000000000' > "$FIXTURES/github-tags"
+expect_failure "Existing revision is too large" ./publish.sh 2027.0.20261218.3 --distro AL2027 --revision auto
+: > "$FIXTURES/github-tags"
+: > "$FIXTURES/github-releases"
 
 ./build-all.sh 2027.0.20261219.3 --distro AL2027
 test -f AL2027-x86_64.wsl
@@ -140,6 +252,8 @@ expect_failure "Unknown or missing AL2027 RELEASE_TYPE" ./build.sh x86_64 2027.0
 expect_failure "Unsupported AL2027 Docker archive" ./build.sh x86_64 2027.0.20261221.3 --distro AL2027
 expect_failure "Unknown or missing AL2027 RELEASE_TYPE" ./build.sh x86_64 2027.0.20261222.3 --distro AL2027
 expect_failure "Invalid AL2027 image version" ./build.sh x86_64 2023.12.20261219.0 --distro AL2027
+expect_failure "configure QEMU binfmt" env TEST_CHROOT_FAIL=1 ./build.sh x86_64 2027.0.20261218.3 --distro AL2027
+expect_failure "Failed to install first-run dependencies" env TEST_PACKAGE_FAIL=1 ./build.sh x86_64 2027.0.20261218.3 --distro AL2027
 
 ./build-all.sh
 test -f AL2023-x86_64.wsl
@@ -158,6 +272,20 @@ if grep -qx -- '--prerelease' "$GH_LOG"; then
   echo "AL2023 release was marked as a prerelease" >&2
   exit 1
 fi
+: > "$GH_LOG"
+./publish.sh 2023.12.20261219.0 --revision auto
+grep -qx 'ref=refs/tags/AL2023.12.20261219.0-r1' "$GH_LOG"
+grep -qx -- '--verify-tag' "$GH_LOG"
+grep -qx -- '--latest=false' "$GH_LOG"
+if grep -qx -- '--prerelease' "$GH_LOG"; then
+  echo "Stable revision was marked as a prerelease" >&2
+  exit 1
+fi
+jq -e '
+  .ModernDistributions.AmazonLinux[0] |
+  (.Amd64Url.Url | endswith("/AL2023.12.20261219.0-r1/AL2023-x86_64.wsl")) and
+  (.Arm64Url.Url | endswith("/AL2023.12.20261219.0-r1/AL2023-arm64.wsl"))
+' DistributionInfo.json >/dev/null
 
 for arch in x86_64 arm64; do
   tar -czf "AL2023-$arch.wsl" -C "$TEST_DIR/al2023" .
@@ -171,7 +299,7 @@ test ! -f AL2027-x86_64.wsl
 
 imagemagick_bin="$TEST_DIR/imagemagick-bin"
 mkdir "$imagemagick_bin"
-for command in bash dirname curl tar wget mktemp rm mkdir sed cp chmod gzip mv xz; do
+for command in bash dirname curl tar wget mktemp rm mkdir sed cp chmod gzip mv xz chroot mount unshare; do
   ln -s "$(command -v "$command")" "$imagemagick_bin/$command"
 done
 cat > "$imagemagick_bin/magick" <<'EOF'
@@ -192,6 +320,9 @@ expect_failure "Cannot find ImageMagick: install magick or convert" \
 OOBE_ROOT="$TEST_DIR/oobe-root"
 export OOBE_ROOT
 mkdir -p "$OOBE_ROOT/usr/bin" "$OOBE_ROOT/usr/sbin" "$OOBE_ROOT/etc" "$OOBE_ROOT/root"
+printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/bin/mount"
+printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/bin/sudo"
+chmod +x "$OOBE_ROOT/usr/bin/mount" "$OOBE_ROOT/usr/bin/sudo"
 mkdir -p "$OOBE_ROOT/windows"
 printf 'C: /mnt/c drvfs rw 0 0\n' > "$OOBE_ROOT/mounts"
 cat > "$OOBE_ROOT/windows/powershell.exe" <<'EOF'
@@ -204,7 +335,7 @@ cat > "$TEST_DIR/bin/locale" <<'EOF'
 #!/bin/bash
 printf '%s\n' C C.utf8 POSIX "${TEST_LINUX_LOCALE:-en_US.utf8}"
 EOF
-for command in adduser usermod sudo; do
+for command in adduser usermod; do
   printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/sbin/$command"
 done
 cat > "$OOBE_ROOT/usr/sbin/adduser" <<'EOF'
@@ -225,16 +356,13 @@ fi
 printf '%s\n' "$*" >> "$OOBE_ROOT/dnf.log"
 case "$*" in
   'install -y glibc-langpack-en'|'install -y glibc-langpack-de') ;;
-  'install -y util-linux-core')
-    printf '#!/bin/bash\nexit 0\n' > "$OOBE_ROOT/usr/bin/mount"
-    chmod +x "$OOBE_ROOT/usr/bin/mount"
-    ;;
   *) echo "Unexpected dnf invocation: $*" >&2; exit 1 ;;
 esac
 EOF
 chmod +x "$OOBE_ROOT/usr/sbin/"* "$OOBE_ROOT/windows/powershell.exe" "$TEST_DIR/bin/getent" "$TEST_DIR/bin/dnf" "$TEST_DIR/bin/locale"
 sed -e "s|/usr/sbin/|$OOBE_ROOT/usr/sbin/|g" \
   -e "s|/usr/bin/mount|$OOBE_ROOT/usr/bin/mount|g" \
+  -e "s|/usr/bin/sudo|$OOBE_ROOT/usr/bin/sudo|g" \
   -e "s|/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe|$OOBE_ROOT/windows/powershell.exe|g" \
   -e "s|/proc/mounts|$OOBE_ROOT/mounts|g" \
   -e "s|/etc/wsl.conf|$OOBE_ROOT/etc/wsl.conf|g" \
@@ -246,7 +374,6 @@ tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
 touch "$OOBE_ROOT/root/.bash_profile"
 printf 'testuser\ny\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 grep -qx 'install -y glibc-langpack-en' "$OOBE_ROOT/dnf.log"
-grep -qx 'install -y util-linux-core' "$OOBE_ROOT/dnf.log"
 grep -qx 'LANG=en_US.UTF-8' "$OOBE_ROOT/etc/locale.conf"
 grep -qx 'default=testuser' "$OOBE_ROOT/etc/wsl.conf"
 grep -qx 'mountFsTab=false' "$OOBE_ROOT/etc/wsl.conf"
@@ -262,15 +389,18 @@ tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
 printf 'testuser\ny\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 test "$(cat "$OOBE_ROOT/dnf.log")" = 'install -y glibc-langpack-en'
 
-rm "$OOBE_ROOT/usr/bin/mount"
 : > "$OOBE_ROOT/dnf.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"
 printf 'testuser\nn\n' | WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh" > "$TEST_DIR/oobe.log"
 grep -qx 'install -y glibc-langpack-en' "$OOBE_ROOT/dnf.log"
-grep -qx 'install -y util-linux-core' "$OOBE_ROOT/dnf.log"
 grep -qx 'enabled=false' "$OOBE_ROOT/etc/wsl.conf"
 grep -qx 'appendWindowsPath=false' "$OOBE_ROOT/etc/wsl.conf"
 grep -q 'wsl.exe --terminate TestDistro' "$TEST_DIR/oobe.log"
+
+mv "$OOBE_ROOT/usr/bin/mount" "$OOBE_ROOT/usr/bin/mount.saved"
+expect_failure "Required first-run command is missing:" \
+  env WSL_DISTRO_NAME=TestDistro bash "$TEST_DIR/oobe.sh"
+mv "$OOBE_ROOT/usr/bin/mount.saved" "$OOBE_ROOT/usr/bin/mount"
 
 : > "$OOBE_ROOT/dnf.log"
 tr -d '\r' < "$REPO/wsl.conf" > "$OOBE_ROOT/etc/wsl.conf"

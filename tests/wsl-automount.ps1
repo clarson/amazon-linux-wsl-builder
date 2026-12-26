@@ -79,6 +79,13 @@ $setupScript = @'
 set -eu
 grep -qx 'DISTRO=__DISTRO__' /usr/lib/wsl/amazon-linux-build-info
 command -v rpm >/dev/null
+rpm -q util-linux-core shadow-utils sudo >/dev/null
+test -x /usr/bin/mount
+test -x /usr/bin/sudo
+if ! grep -qs ' __MOUNT__ ' /proc/mounts; then
+  echo 'Windows drive was not mounted before first-run setup' >&2
+  exit 1
+fi
 if rpm -q autofs >/dev/null 2>&1; then
   echo 'autofs is already installed in the image' >&2
   exit 1

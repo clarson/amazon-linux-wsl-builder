@@ -8,7 +8,12 @@ DEFAULT_UID='1000'
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 
-[ -x /usr/bin/mount ] || dnf install -y util-linux-core
+for command in /usr/bin/mount /usr/bin/sudo /usr/sbin/adduser /usr/sbin/usermod; do
+  if [ ! -x "$command" ]; then
+    echo "Required first-run command is missing: $command" >&2
+    exit 1
+  fi
+done
 if ! grep -qs ' /mnt/c ' /proc/mounts; then
   mkdir -p /mnt/c
   /usr/bin/mount -t drvfs 'C:' /mnt/c
@@ -60,18 +65,9 @@ else
 fi
 printf 'LANG=%s\n' "$linux_locale" > /etc/locale.conf
 
-[ -x /usr/sbin/adduser ] || dnf install -y shadow-utils || exit 1
-[ -x /usr/sbin/sudo ] || dnf install -y sudo || exit 1
-
 if getent passwd "$DEFAULT_UID" > /dev/null ; then
   echo 'User account already exists, skipping creation'
   exit 0
-fi
-
-if [ ! -x /usr/sbin/adduser ]
-then
-    echo 'Cannot create users with out adduser command'
-    exit 0
 fi
 
 echo 'Please create a default UNIX user account. The username does not need to match your Windows username.'

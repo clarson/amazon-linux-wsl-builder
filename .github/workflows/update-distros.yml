@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   update:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Clone repository
         run: |
@@ -25,7 +25,10 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends --yes gh imagemagick jq librsvg2-bin
+          sudo apt-get install --no-install-recommends --yes gh imagemagick jq librsvg2-bin qemu-user-static
+          sudo /usr/lib/systemd/systemd-binfmt /usr/lib/binfmt.d/qemu-aarch64.conf
+          grep -qx 'enabled' /proc/sys/fs/binfmt_misc/qemu-aarch64
+          grep -q '^flags: .*F' /proc/sys/fs/binfmt_misc/qemu-aarch64
 
       - name: Test build and version-check scripts
         run: |

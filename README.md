@@ -3,6 +3,10 @@
 Run the scripts from the repository directory on Linux as root. The build
 requires `curl`, `wget`, GNU `tar`, `gzip`, `xz`, and ImageMagick's `magick`
 or `convert` command (`magick` is preferred when both are available).
+It also requires `chroot`, `mount`, `unshare`, a working DNS resolver, and
+network access to the image's Amazon Linux package repository. Cross-architecture
+builds require QEMU user-mode emulation registered with `binfmt_misc` using
+the `F` (fix-binary) flag.
 AL2027 builds also require `jq`.
 
 The default distro is AL2023, so existing commands continue to work:
@@ -43,9 +47,9 @@ reports an error if PowerShell is unavailable or the language package cannot
 be installed.
 Automatic mounting of fixed Windows drives is enabled by default; you can
 decline it during setup. WSL handles mounting without the Linux `autofs`
-package. Setup installs `util-linux-core` if the image lacks the `mount`
-utility. WSL can report an initial mount failure before setup installs it.
-Restart the distribution to apply the locale and automount settings.
+package. The build preinstalls `util-linux-core`, `shadow-utils`, and `sudo`;
+only the matching locale package is downloaded during setup. Restart the
+distribution to apply the locale and automount settings.
 
 ## Publishing
 
@@ -68,6 +72,22 @@ Use a release-tagged catalog URL to select a particular distro; a shared
 `releases/latest/download/DistributionInfo.json` URL refers only to the latest
 non-prerelease. Existing preview releases remain previews after a stable
 release is published.
+
+To publish a rebuilt image without replacing an existing release, use:
+
+```sh
+./publish.sh 2023.11.20260413.0 --revision auto
+```
+
+This chooses the next revision from existing tags and releases (including
+drafts), for example `AL2023.11.20260413.0-r1` or
+`AL2027.0.20261218.3-Preview-r1`. Its catalog URLs point to that revision;
+preview revisions remain prereleases. Revision releases are not marked as
+GitHub's latest release. The publisher reserves the revision tag before
+creating the release, and fails rather than overwriting an existing tag. A
+failed publication can leave a reserved tag or a partially uploaded release;
+the next automatic revision skips it. Review and remove incomplete releases
+manually if needed.
 
 ## Automated version checks
 
@@ -110,6 +130,15 @@ that separate repository. If the secret is missing, the workflow reports the
 setup requirement and fails before checking or publishing versions.
 An HTTP 403 can also indicate a rate limit or a token permission restriction;
 check the token's access to the release repository if the error persists.
+
+### Rebuild an existing version with GitHub Actions
+
+From the Actions tab, run `Rebuild an existing distro version`, choose the
+distro, and enter an existing Amazon Linux image version. The workflow builds
+both architectures and publishes the next revision without changing the
+current latest release. It uses the same token and concurrency group as the
+daily workflow. The requested upstream image and its packages must still be
+available.
 
 ## Tests
 
